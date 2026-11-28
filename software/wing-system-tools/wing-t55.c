@@ -405,6 +405,28 @@ static void io_enable(int ctrl, uint32_t want) {
     }
 }
 
+/* Stock (0x101f9e0c): if GPIO6_IO03 reads 0, bit-bang a clause-22 write of
+ * BMCR = 0x2100 (100 Mb/s full duplex, autonegotiation off) to PHY address 0
+ * on MDC/MDIO, twice, MSB first: 32 preamble ones, 01 01 00000 00000 10, data. */
+static bool mdio_init(int ctrl) {
+    int gate = gpio_line("WING_GPIO6_IO03", 3, false);
+    struct gpio_v2_line_values value = {.mask = 1};
+    require(!ioctl(gate, GPIO_V2_LINE_GET_VALUES_IOCTL, &value), "GPIO6_IO03 read failed");
+    close(gate);
+    if (value.bits & 1) return false;
+    static const uint16_t frame[] = {0xffff, 0xffff, 0x5002, 0x2100};
+    for (unsigned pass = 0; pass < 2; ++pass)
+        for (size_t word = 0; word < sizeof frame / sizeof frame[0]; ++word)
+            for (int bit = 15; bit >= 0; --bit) {
+                uint32_t data = frame[word] >> bit & 1 ? MDIO_BIT : 0;
+                spibone(ctrl, true, MDIO, data);
+                spibone(ctrl, true, MDIO, data | MDC_BIT);
+            }
+    spibone(ctrl, true, MDIO, 0); /* Both low again: the stock level before any write. */
+    require(spibone(ctrl, false, MDIO, 0) == 0, "MDIO idle readback failed");
+    return true;
+}
+
 /* Expected IOMUXC state of the T55 link, from configs/imx6dl-wing-t55.dtsi
  * and the fpgactrlgrp/ecspi2grp groups of imx6dl-wing-t55.dts. */
 static const struct pad {
@@ -421,6 +443,7 @@ static const struct pad {
     {"MISO EIM_OE", 0x1d8, 0x5a8, 0x7f8, 0x02, 2, 0x1b0b0},
     {"SS0 V6 EIM_LBA", 0x1d4, 0x5a4, 0, 0x05, 0, 0x1b0b0},
     {"SS1 J2 EIM_RW", 0x1dc, 0x5ac, 0, 0x05, 0, 0x1b0b0},
+    {"GPIO6_3 CSI0_DAT17", 0x068, 0x37c, 0, 0x05, 0, 0x1b0b0}, /* stock's MDIO-force gate */
 };
 #define MUX_BITS 0x17u     /* MUX_MODE and SION */
 #define PAD_BITS 0x1f8f9u  /* HYS, PUS, PUE, PKE, ODE, SPEED, DSE, SRE */
@@ -487,12 +510,13 @@ static const char usage[] =
     "       wing-t55 load --bench-muted --clocks-verified\n"
     "       wing-t55 clocks\n"
     "       wing-t55 io-enable {0-7}   (bit 0 W9, 1 Port B sync, 2 L5)\n"
+    "       wing-t55 mdio-init\n"
     "       wing-t55 boot-dsp {1|2|3|4} --bench-muted";
 
 int main(int argc, char **argv) {
     const char *command = argc >= 2 ? argv[1] : "";
     bool load = !strcmp(command, "load"), clocks = !strcmp(command, "clocks") && argc == 2;
-    bool pads_only = !strcmp(command, "pads") && argc == 2;
+    bool pads_only = !strcmp(command, "pads") && argc == 2, mdio = !strcmp(command, "mdio-init") && argc == 2;
     if (!strcmp(command, "help") || !strcmp(command, "--help")) {
         puts(usage);
         return EXIT_SUCCESS;
@@ -507,18 +531,19 @@ int main(int argc, char **argv) {
     int io = -1;
     if (argc == 3 && !strcmp(command, "io-enable") && strlen(argv[2]) == 1 && argv[2][0] >= '0' &&
         (unsigned)(argv[2][0] - '0') <= IO_ENABLE_MASK) io = argv[2][0] - '0';
-    require(load || core || clocks || pads_only || io >= 0, usage);
+    require(load || core || clocks || pads_only || io >= 0 || mdio, usage);
     require(io < 0 || !(io & IO_PHY_AB_RESET_W9) || (io & IO_PHY_RESET_L5),
             "W9 is released only after L5 (stock order); request both");
     require(geteuid() == 0 && access("/etc/wing-t55", F_OK) == 0, "requires the T55 product image and root");
     if (pads_only) {
         require(check_pads(), "T55 pad mux differs from the device tree; do not load");
-        puts("T55 CRESET/CDONE/ECSPI2 pads match the device tree.");
+        puts("T55 CRESET/CDONE/ECSPI2/GPIO6_IO03 pads match the device tree.");
         return EXIT_SUCCESS;
     }
     umask(077);
     int run = run_lock();
     unsigned mask = 0;
+    bool written = false;
     if (load) clear_receipt(run);
     else mask = take_receipt(run, !clocks);
     free(read_input(1, 0));
@@ -543,6 +568,13 @@ int main(int argc, char **argv) {
         verify_identity(ctrl, done);
         check_safe(ctrl);
         io_enable(ctrl, io);
+    } else if (mdio) {
+        verify_identity(ctrl, done);
+        check_safe(ctrl);
+        uint32_t want = IO_PHY_RESET_L5 | IO_PHY_AB_RESET_W9;
+        require((spibone(ctrl, false, IO_ENABLE, 0) & want) == want, "mdio-init needs io-enable with L5 and W9 first");
+        written = mdio_init(ctrl);
+        if (!written) puts("GPIO6_IO03 reads 1: stock skips the PHY write; MDC/MDIO left low.");
     } else {
         verify_identity(ctrl, done);
         mask = boot_dsp(ctrl, done, core, mask);
@@ -554,6 +586,7 @@ int main(int argc, char **argv) {
     if (load) puts("T55 volatile load + identity verified; fabric receipt published (not audio readiness).");
     if (io >= 0) printf("L5 %s, W9 %s, Port B sync %s.\n", io & IO_PHY_RESET_L5 ? "released" : "low",
                         io & IO_PHY_AB_RESET_W9 ? "released" : "low", io & IO_SYNC_B ? "driven" : "low");
+    if (written) puts("PHY 0 BMCR = 0x2100 written twice over MDC/MDIO (not read back).");
     if (clocks) puts("T55 fabric clocks within limits.");
     if (core) printf("DSP%u WDSP identity qualified; FS/VALID remain off.\n", core);
     return EXIT_SUCCESS;

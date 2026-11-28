@@ -172,6 +172,7 @@ wing-t55 load --bench-muted --clocks-verified
 wing-t55 clocks                             # E3, R2, RMII, BCLK: Hz and ppm, ±500 ppm
 wing-t55 boot-dsp {1|2|3|4} --bench-muted   # one core per call
 wing-t55 io-enable {0-7}                    # bit 0 W9, bit 1 Port B sync, bit 2 L5
+wing-t55 mdio-init                          # after io-enable 5 or 7
 ```
 
 `load` checks the pads, uploads the bitstream over SS0 with no chip select
@@ -191,7 +192,11 @@ holds that DSP in reset; reload the fabric before retrying.
 
 W9, L5 and the Port B sync pads are driven low until `io-enable`, which runs
 after identity and releases in stock order: L5, 20 ms, W9, 20 ms, then the
-sync pads. W9 is never released without L5. As in stock, ECSPI2 CS1 is J2 (GPIO2_26,
+sync pads. W9 is never released without L5. `mdio-init` then does what the
+stock host does: if GPIO6_IO03 (CSI0_DAT17, meaning unknown) reads 0, it
+bit-bangs a clause-22 write of BMCR = 0x2100 (100 Mb/s full duplex,
+autonegotiation off) to PHY address 0 twice over MDC/MDIO (AA10/AB10); if it
+reads 1 it writes nothing, as stock. As in stock, ECSPI2 CS1 is J2 (GPIO2_26,
 register select) and CS0 is V6 (GPIO2_27, DSP passthrough).
 
 `wing-t55` and OMC coordinate through `/run/wing-t55.lock` and the root-only

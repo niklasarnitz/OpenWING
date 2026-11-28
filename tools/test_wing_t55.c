@@ -16,13 +16,14 @@
 #include <unistd.h>
 #include "spibone_uapi.h"
 
-enum { NONE, SS0, SS1, GPIO2, GPIO4, CDONE, CRESET, MEM };
+enum { NONE, SS0, SS1, GPIO2, GPIO4, GPIO6, CDONE, CRESET, GATE, MEM };
 static int kinds[1024];
 static bool released, no_cs, trailer;
 static unsigned offset, image_size;
 static FILE *reference;
 static bool offline_set, enabled;
-static unsigned booted_core, io_bits;
+static unsigned booted_core, io_bits, mdio_bits, mdio_count;
+static uint64_t mdio_frame;
 /* DSP reset CSR: 0xf (all released) at rest; one pulse per process. */
 static unsigned reset_reg = 15, pulsed_core;
 static bool pulse_low, held;
@@ -69,6 +70,7 @@ int __wrap_open(const char *path, int flags, ...) {
     else if (!strcmp(path, "/dev/spibone0")) kind = SS1;
     else if (!strcmp(path, "/dev/gpiochip50")) kind = GPIO2;
     else if (!strcmp(path, "/dev/gpiochip51")) kind = GPIO4;
+    else if (!strcmp(path, "/dev/gpiochip52")) kind = GPIO6;
     else if (!strcmp(path, "/dev/mem")) {
         assert((flags & O_ACCMODE) == O_RDONLY);
         kind = MEM;
@@ -83,11 +85,11 @@ int __wrap_open(const char *path, int flags, ...) {
     return fd;
 }
 
-/* The DT pad state: GPIO mux for CRESET/CDONE/STATUS/SS0/SS1, ECSPI2 ALT2 with input select 2. */
+/* The DT pad state: GPIO mux for CRESET/CDONE/STATUS/SS0/SS1/GPIO6_IO03, ECSPI2 ALT2 with input select 2. */
 static void fill_iomuxc(void) {
-    static const uint16_t gpio[][2] = {{0x124, 0x4f4}, {0x120, 0x4f0}, {0x1dc, 0x5ac}, {0x1d4, 0x5a4}};
+    static const uint16_t gpio[][2] = {{0x124, 0x4f4}, {0x120, 0x4f0}, {0x1dc, 0x5ac}, {0x1d4, 0x5a4}, {0x068, 0x37c}};
     static const uint16_t spi[][3] = {{0x13c, 0x50c, 0x7f4}, {0x140, 0x510, 0x7fc}, {0x1d8, 0x5a8, 0x7f8}};
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < 5; ++i) {
         iomuxc[gpio[i][0] / 4] = 5;
         iomuxc[gpio[i][1] / 4] = gpio[i][0] == 0x120 ? 0x13008 : 0x1b0b0;
     }
@@ -100,6 +102,7 @@ static void fill_iomuxc(void) {
     iomuxc[0x410 / 4] = 0x1b008;
     if (fault("pad-cdone")) iomuxc[0xfc / 4] = 0x05; /* SION lost: CDONE reads the output latch */
     if (fault("pad-miso")) iomuxc[0x7f8 / 4] = 0;
+    if (fault("pad-gate")) iomuxc[0x068 / 4] = 0;
 }
 
 void *__real_mmap(void *, size_t, int, int, int, off_t);
@@ -146,6 +149,7 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
         struct gpio_v2_line_info *line = arg;
         if (kind == GPIO2 && line->offset == 17) strcpy(line->name, "T55_CRESET_N");
         if (kind == GPIO4 && line->offset == 26) strcpy(line->name, "T55_CDONE");
+        if (kind == GPIO6 && line->offset == 3) strcpy(line->name, "WING_GPIO6_IO03");
     } else if (op == GPIO_V2_GET_LINE_IOCTL) {
         struct gpio_v2_line_request *line = arg;
         assert(line->num_lines == 1);
@@ -156,6 +160,9 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
             assert(offline_set && !enabled);
             puts("CRESET asserted");
             kinds[pin] = CRESET;
+        } else if (kind == GPIO6) {
+            assert(line->offsets[0] == 3 && line->config.flags == GPIO_V2_LINE_FLAG_INPUT);
+            kinds[pin] = GATE;
         } else {
             assert(kind == GPIO4 && line->offsets[0] == 26 && line->config.flags == GPIO_V2_LINE_FLAG_INPUT);
             kinds[pin] = CDONE;
@@ -167,8 +174,9 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
         released = true;
     } else if (op == GPIO_V2_LINE_GET_VALUES_IOCTL) {
         struct gpio_v2_line_values *v = arg;
-        assert(kind == CDONE && v->mask == 1);
-        v->bits = !fault("no-done") && (fault("stale-done") || getenv("PRELOADED") || trailer);
+        assert((kind == CDONE || kind == GATE) && v->mask == 1);
+        if (kind == GATE) v->bits = env("GPIO6_IO03", 0);
+        else v->bits = !fault("no-done") && (fault("stale-done") || getenv("PRELOADED") || trailer);
     } else if (op == SPIBONE_IOC_SET_STATE) {
         assert(kind == SS1 && *(uint32_t *)arg == SPIBONE_STATE_OFFLINE);
         offline_set = true;
@@ -205,6 +213,16 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
             if (added == 2 && (reg->val & 1)) assert(w9_at < 0 || now() - w9_at >= 0.020);
             io_bits = reg->val;
             printf("IO enable %u\n", io_bits);
+        } else if (op == SPIBONE_IOC_POKE && reg->addr == 0x1834) {
+            /* MDC/MDIO bit-bang: sample MDIO on each MDC rising edge, as a PHY does. */
+            assert(reg->val <= 3 && (io_bits & 5) == 5);
+            if ((reg->val & 1) && !(mdio_bits & 1)) {
+                assert((reg->val & 2) == (mdio_bits & 2)); /* Data set up before the edge. */
+                mdio_frame = mdio_frame << 1 | (reg->val >> 1);
+                if (++mdio_count % 64 == 0) printf("MDIO frame %016llx\n", (unsigned long long)mdio_frame);
+            }
+            mdio_bits = reg->val;
+            if (!reg->val && mdio_count && mdio_count % 64 == 0) printf("MDIO idle after %u bits\n", mdio_count);
         } else if (op == SPIBONE_IOC_POKE) {
             assert(reg->addr == 0x1814);
             unsigned low = 15 ^ reg->val;
@@ -239,6 +257,7 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
             case 0x1828: reg->val = counter(25000000, fault("slow-r2") ? 900 : 0); break;
             case 0x182c: reg->val = counter(50000000, fault("slow-rmii") ? -800 : 0); break;
             case 0x1830: reg->val = fault("no-bclk") ? 7 : counter(24576000, 0); break;
+            case 0x1834: reg->val = mdio_bits; break;
             default: assert(!"unexpected WING CSR");
             }
         }

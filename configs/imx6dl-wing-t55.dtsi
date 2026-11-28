@@ -36,6 +36,15 @@
 			MX6QDL_PAD_EIM_LBA__GPIO2_IO27 0x1b0b0 /* SS0 / V6 */
 		>;
 	};
+
+	/* Stock reads GPIO6_IO03 and forces PHY 0 to 100FD over MDIO only if it
+	 * is 0 (wing-t55 mdio-init). Its meaning is unknown; input only. The
+	 * stock APP never writes this pad register: 0x1b0b0 is its reset value. */
+	pinctrl_mdio_gate: mdiogategrp {
+		fsl,pins = <
+			MX6QDL_PAD_CSI0_DAT17__GPIO6_IO03 0x1b0b0
+		>;
+	};
 };
 
 &gpio2 {
@@ -47,4 +56,10 @@
 	gpio-line-names = "", "", "", "", "", "", "", "",
 			  "", "", "", "", "", "", "", "",
 			  "", "", "", "", "", "", "", "", "", "", "T55_CDONE";
+};
+
+&gpio6 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_mdio_gate>;
+	gpio-line-names = "", "", "", "WING_GPIO6_IO03";
 };

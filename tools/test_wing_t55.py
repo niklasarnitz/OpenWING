@@ -24,7 +24,7 @@ def main():
     manifest = json.loads((bundle / "manifest.json").read_text())
     os.environ["TEST_BUILD_ID"] = str(manifest["build_id"])
     # Regular dummy glob entries; all open/ioctl calls for these are wrapped.
-    for core in (50, 51):
+    for core in (50, 51, 52):
         Path(f"/dev/gpiochip{core}").touch(exist_ok=False)
     Path("/etc/wing-t55").touch(exist_ok=False)
     receipt = Path("/run/omc-wing-fpga.json")
@@ -50,6 +50,7 @@ def main():
     assert "wing-t55 clocks" in run("help").stdout
     assert "match the device tree" in run("pads").stdout
     run("pads", FAULT="pad-cdone", error="pad mux differs")
+    run("pads", FAULT="pad-gate", error="pad mux differs")
     run(*boot1, error="no matching boot-local")
     run("clocks", READ_ONLY="1", error="no matching boot-local")
     run("load", "--bench-muted", error="clocks-verified")
@@ -87,6 +88,16 @@ def main():
     run("boot-dsp", "5", "--bench-muted", error="usage")
     expect_mask(0)
 
+    # MDIO: only after L5 and W9, skipped like stock when GPIO6_IO03 reads 1.
+    run("mdio-init", PRELOADED="1", PRIOR_IO="4", error="needs io-enable")
+    assert not receipt.exists()  # A refused mutating command still consumes the receipt.
+    receipt.write_bytes(pristine)
+    receipt.chmod(0o600)
+    mdio = run("mdio-init", PRELOADED="1", PRIOR_IO="5")
+    assert mdio.stdout.count("MDIO frame ffffffff50022100") == 2 and "MDIO idle after 128 bits" in mdio.stdout, mdio
+    skipped = run("mdio-init", PRELOADED="1", PRIOR_IO="5", GPIO6_IO03="1")
+    assert "stock skips" in skipped.stdout and "MDIO frame" not in skipped.stdout, skipped
+    expect_mask(0)
     with open("/run/wing-t55.lock", "rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         run(*boot1, error="bring-up lock unavailable")
@@ -122,7 +133,7 @@ def main():
     wrong = (bundle / "dsp2.ldr").read_bytes()
     loader.write_bytes(wrong.ljust(loader.stat().st_size, b"\0"))  # Exercise hash, not stat.
     reject("SHA-256 mismatch: dsp1.ldr")
-    print("Mocked pads, FPGA load, clocks, IO enable and DSP1/4/3/2 qualification passed;"
+    print("Mocked pads, FPGA load, clocks, IO enable, MDIO init and DSP1/4/3/2 qualification passed;"
           " all negative paths failed closed.")
 
 
