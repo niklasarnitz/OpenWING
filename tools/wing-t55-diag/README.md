@@ -57,6 +57,8 @@ nicht auf eine andere serielle Schnittstelle ausweichen. Nur wenn ein flüchtige
 Start tatsächlich verwendet wurde, ist Aus-/Einschalten der Rückweg zur
 unveränderten Firmware. Das ist offline nicht am Pult erprobt. Kein FPGA-/DSP-
 Kommando und kein Firmware-Update als Recovery starten.
+Der einzige zugelassene Rückweg ist eine unverändert neu verpackte Stock-`.wingfw`
+ohne Änderung des eMMC-Partitionslayouts (siehe Haupt-README, „Rollback“).
 
 ## Was USB sieht – und was nicht
 
@@ -108,4 +110,4 @@ plus LF) und `/run/wing-diag-early` (bereits formatierte Diagnose-Meilensteine,
 keine Rohlogs). Der Mac-Recorder ist unverändert nutzbar, wenn der Bench-Aufruf
 seinen Snapshot auf dem Gadget ausgibt. Der Recorder selbst startet nichts auf
 dem Board; Bench-Init muss den Snapshot getrennt ausgeben, wenn der Recorder
-den Port exklusiv offen hält. Nicht mit `wing-t55 load/check/run` verketten.
+den Port exklusiv offen hält. Nicht mit `wing-t55 load`, `clocks` oder `boot-dsp` verketten.

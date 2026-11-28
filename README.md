@@ -64,124 +64,152 @@ i.MX 6 series 32-bit MPU, single ARM Cortex-A9 core, 1GHz, MAPBGA 624 (With VPU,
 - Product Page: https://www.nxp.com/part/MCIMX6S8DVM10AC
 - Datasheet: https://www.nxp.com/docs/en/data-sheet/IMX6SDLCEC.pdf
 
-## Stage the matched WING DSP loaders
+# WING Compact T55 bring-up
 
-Pass the reviewed OpenAudioDSP `wing-wdsp-v1-stock-tdm16-21489` build directory
-to `python3 tools/stage_wing_dsp.py DSP_BUILD NEW_OUTPUT_DIRECTORY`. The input
-must include `SHA256SUMS`, `provenance.txt`, `dsp_board_profile.json`, and all
-four raw ADSP-21489 SPI loaders. The tool checks the pinned bytes for DSP1
-(input), DSP2 (bus), DSP3 (FX1), and DSP4 (FX2), and the stock-direction TDM16
-profile (`3b29934…`). Rebuilding with different bytes requires review of the
-new pins; regenerating `SHA256SUMS` does not make a different set match.
+One flow, one product image. Every step only reads or loads volatile state
+until the step after it is explicitly started by hand. The bench has no
+speakers; no step unmutes anything or enables FS/VALID.
 
-The output is a staging directory only. It does not install or boot anything,
-and neither DSP firmware nor vendor loader binaries are distributed here.
+## Rollback
 
-## Manual T55 DSP bring-up
+The only rollback is reinstalling a **rewrapped stock `.wingfw` without
+changing the eMMC partition layout**. Unpack the stock file with
+`tools/wingfw_unpack.py STOCK.wingfw -o DIR` and rewrap it with
+`tools/wingfw_repack.py DIR -o OUT.wingfw`; the repack refuses (and deletes
+its output) unless header and both payloads equal the original. Nothing in
+this repository may change the eMMC partitions or write the NOR:
 
-**Do not run or flash the superseded `t55-bringup` image.** Its old TDM16
-gateware can drive a clock into the SHARC's active DAI01 output. External
-muting does not prevent electrical contention. Keep old images for offline
-comparison only. The SPIBone profile below still requires bench qualification.
+- U-Boot (`configs/uboot/mx6d_linux_defconfig`) has no MMC, GPT, USB
+  mass-storage, SF, filesystem or `saveenv` command. It only runs `bootm` on
+  the FIT in RAM.
+- The product DT disables USDHC3 (eMMC) and marks every NOR partition
+  `read-only`; the kernel has no USB mass-storage gadget.
+- `tools/build_linux_wingfw.py` runs `tools/wing_layout_guard.py` on the
+  U-Boot `.config` and the DTB and refuses to wrap anything else.
 
-Build with `WING_PROFILE=t55-spibone ./compile.sh`. Set `WING_T55_FPGA_DIR`
-to the matching schema-2 T55 FPGA image, manifest, three generated CSR files
-and board profile; `WING_T55_DSP_DIR` to the loader build above;
-`WING_T55_OMC_DIR` to the matched static ARM hard-float OMC artifact with
-checksums and provenance; and `OPENAUDIOFPGA_DIR` to the reviewed WING
-SPIBone source checkout. The default Linux build is unchanged.
+## 1. Build
 
-The T55 image does not load the FPGA, boot a DSP, or start OMC at startup.
-On a muted bench only, with external FPGA clocks independently verified,
-`wing-t55 load --bench-muted --clocks-verified` loads the volatile fabric.
-Then `wing-t55 boot-dsp {1|2|4} --bench-muted` boots one explicitly selected
-core (substitute its number). DSP3 is blocked: its reset is not qualified
-and A9 must remain an input. The tool uses SS0 (`/dev/spidev1.0`) for the
-target-prefixed loader and WDSP v1 IDENTIFY, and SS1 (`/dev/spibone0`) for
-identity, reset and safety register checks. It never enables FS, VALID or
-unmutes the mixer. The reset/loader delays and electrical behavior still
-need bench validation; an armed identity reply is not audio readiness.
-
-OMC and the loader coordinate through `/run/wing-t55.lock` (shared for OMC's
-session, exclusive for load/boot). The root-only atomic receipt is
-`/run/omc-wing-fpga.json` on boot-local tmpfs. It binds the packaged manifest
-path and SHA-256, bitstream SHA-256, build ID, and SS1 endpoint and chip
-select. `dsp_runtime_mask` starts at zero. Bit `n − 1` is added only after
-DSP `n` returns an armed, CRC- and nonce-verified WDSP v1 IDENTIFY reply
-and the live reset state matches the new mask. A failed mutating operation
-leaves no receipt; reload the fabric before retrying. The packaged manifest
-records SS0 as the WDSP v1 runtime endpoint.
-
-The build stages SPIBone from the selected OpenAudioFPGA commit, based on
-Mala's [OpenAudioFPGA history](https://github.com/malarisch/OpenAudioFPGA/commit/c56ef3ecdd7b2c2c0b7844788cd40c45964d87c4)
-and [SPIBone/Wishbone implementation](https://github.com/malarisch/OpenAudioFPGA/commit/7d2869acdcff4a0a1952b74bf9b5fe45e37ff7dd).
-Driver source and notices are copied byte-for-byte. The UAPI adds the WING
-opt-in ioctl to Mala's baseline and retains `GPL-2.0-or-later WITH
-Linux-syscall-note`; the rest of the driver retains its original notices.
-
-## T55 console recovery
-
-`WING_PROFILE=t55-recovery ./compile.sh` builds a separate
-`build/output-t55-recovery/wing-compact-t55-recovery.wingfw`. It never replaces
-the legacy output (`build/output/wing-compact-usb-console-linux.wingfw`).
-Initialize the pinned packaging tools with `git submodule update --init lib/private`.
-On a case-insensitive host, set `WING_BUILD_VOLUME` to a Docker volume with a
-`t55-recovery` subdirectory writable by your UID/GID.
-
-Set `WING_T55_FPGA_DIR` to the raw `wing-fpga.hex.bin` and matching schema-1,
-ABI-1 `wing-compact-t55f484` manifest. Set `WING_T55_DSP_DIR` to the four raw
-`dsp1.ldr`–`dsp4.ldr` streams and `WING_T55_OMC_DIR` to the static ARM hard-float
-`omc`. The last two directories must provide `SHA256SUMS` and `provenance.txt`;
-DSP provenance must declare `target=ADSP-21489`, `boot=spi-slave`, and `format=raw-binary`.
-These artifacts are inert comparison data under `/usr/share/wing-t55`. The
-image starts local consoles, not SSH or OMC, and includes no FPGA/DSP loader.
-It does not guarantee that hardware inherited from an earlier boot is muted.
-
-## Passive T55 diagnostics
-
-See [the diagnostic image and macOS USB recorder](tools/wing-t55-diag/README.md).
-The standalone image reports Linux enumeration without SPI child devices,
-interactive login or an FPGA probe. No RAM-only boot path is assumed or qualified.
-
-## T55 OpenWING UI image (offline)
-
-The UI packager takes the reviewed historical SPIBone package (build ID
-`0x2bcf0718`, exact `.wingfw` SHA-256 checked by the script). It reuses its
-U-Boot, DTB and FPGA/DSP payloads, but drops the obsolete transfer-only loader
-and the old SSH host key. It does not start OMC, load the FPGA or boot DSPs.
-This is not the qualified manual bring-up image described above.
-
-On Linux, run the following with the ARM hard-float GCC/binutils, U-Boot tools,
-device tree tools, Python 3 and the pinned `lib/private` submodule:
+Initialize the packer with `git submodule update --init lib/private`, then:
 
 ```sh
-bash tools/build_t55_ui_kernel.sh BASE_OUTPUT/wing-usb-console-zImage \
-    linux-6.6.30.tar.xz SPIBONE_SOURCE_DIR KERNEL_OUTPUT
-python3 tools/stage_t55_gpu_runtime.py OPENWING_UI MESA_DESTDIR GPU_ROOT
-bash tools/build_t55_ui.sh BASE_OUTPUT KERNEL_OUTPUT OPENWING_UI OMC_DIR GPU_ROOT NEW_OUTPUT
+WING_T55_FPGA_DIR=…  WING_T55_DSP_DIR=…  WING_T55_OMC_DIR=…  WING_T55_UI_DIR=… \
+WING_T55_GPU_ROOT=…  OPENAUDIOFPGA_DIR=…  ./compile.sh
 ```
 
-Use the three files from `driver/spibone` at OpenAudioFPGA `00d9267260`. The
-kernel builder verifies them and enables evdev, uinput, HID multitouch and DRM
-Etnaviv. Build [OpenWING UI](https://github.com/OpenMixerProject/OpenWING-ui)
-with `cargo build --locked --release --no-default-features --features wing
---target armv7-unknown-linux-gnueabihf`, the ARM linker and the ARM GBM headers.
-Use an armhf Mesa 25.0.7 build with Etnaviv, EGL/GLES2 and GBM (no X11/GLX,
-Vulkan or LLVM), and install armhf runtime dependencies on the staging host.
-`OMC_DIR` must supply a static ARM hard-float `omc`, `SHA256SUMS` and provenance
-binding `TARGET_WING`, SPIBone, the baseline UAPI and board profile, and the OMC digest.
+- `WING_T55_FPGA_DIR`: the bound OpenAudioFPGA WING image (schema 2,
+  ABI 0x20000, capabilities 0x3f): `wing-fpga.hex.bin`, `manifest.json`, the
+  three generated CSR files and `dsp_board_profile.json`.
+- `OPENAUDIOFPGA_DIR`: the clean OpenAudioFPGA checkout at the manifest's
+  `source_commit`. The SPIBone kernel driver is copied from that commit.
+- `WING_T55_DSP_DIR`: the OpenAudioDSP `wing-wdsp-v1-stock-tdm16-21489` build
+  (four raw ADSP-21489 loaders, `SHA256SUMS`, `provenance.txt` with
+  `source_commit`, board profile `3b29934…`).
+- `WING_T55_OMC_DIR`: static ARM hard-float `omc` (OpenMixerControl `wing`
+  branch) with `SHA256SUMS` and provenance binding `TARGET_WING`, SPIBone,
+  the UAPI, the board profile, `omc_sha256` and `source_commit`.
+- `WING_T55_UI_DIR`: [OpenWING UI](https://github.com/OpenMixerProject/OpenWING-ui)
+  built with `cargo build --locked --release --no-default-features --features wing
+  --target armv7-unknown-linux-gnueabihf`, with `SHA256SUMS` and provenance
+  (`target=`, `openwing_ui_sha256=`, `source_commit=`).
+- `WING_T55_GPU_ROOT`: `python3 tools/stage_t55_gpu_runtime.py OPENWING_UI
+  MESA_DESTDIR GPU_ROOT` with an armhf Mesa 25.0.7 (Etnaviv, EGL/GLES2, GBM).
 
-PID 1 starts the PNLC bridge after panel initialization closes UART4, then
-starts the Slint LinuxKMS/FemtoVG UI. The bridge exposes one primary contact
-through evdev, following the [Qt demo calibration](https://github.com/OpenMixerProject/OpenWING/commit/85250d27b4cf92b9737a8b5359194498a42ab219).
-No PNLC does not prevent UI startup. The serial and USB consoles remain available.
-The UI and bridge write to `/tmp/openwing-ui.log`, `/tmp/wing-touch-uinput.log`,
-and `/run/openwing-ui/{render,touch}`. The touch status distinguishes unavailable
-UART, no UART bytes, and bytes without a decoded touch event. The rendered-frame
-counter is not a KMS flip count. With a compatible OMC, `omc --wing-t55-ui-offline`
-can serve OSC without mixer hardware initialization; it is not started by PID 1.
-Offline packaging cannot verify rendering on the physical GC core, LVDS output,
-panel touch orientation or audio. No device or flash operation is part of the build.
+On a case-insensitive host, set `WING_BUILD_VOLUME` to a Docker volume.
+
+## 2. Stage
+
+`compile.sh` runs `tools/stage_wing_t55.py`, which checks every input against
+its hashes and provenance, and `tools/wing_spibone_header.py`, which compares
+the FPGA manifest with the checked-in board contract
+(`configs/t55-route-contract.json`): every route endpoint as an exact
+(ID, label, lane/slot/DAI or AES50 channel) tuple, DSP3 unavailable, the
+register layout, identity and clock counters. Sources are 1-based (0 = OFF),
+destinations 0-based; AES50 B sources are 373–420, destinations 372–419.
+`tools/stage_wing_dsp.py DSP_BUILD NEW_DIR` stages the loaders alone; the
+four loader hashes are pinned in the script.
+
+## 3. Wrap
+
+Output in `build/output-t55/`: `wing-compact-t55.wingfw` and
+`wing-compact-t55.release.json`. The release manifest pins the SHA-256 of
+U-Boot (binary and `.config`), kernel (zImage and `.config`), DTB, initramfs,
+FPGA bitstream, CSR files and board profile, the four DSP loaders, OMC and
+UI, with the source commits of OpenWING, OpenAudioFPGA (image and driver),
+OpenAudioDSP, OMC and UI.
+
+## 4. RAM boot or install
+
+The embedded U-Boot boots the FIT from RAM and never writes storage. Use
+only a boot path you have verified; the rollback is the rewrapped stock
+`.wingfw` above. Consoles: `ttymxc1` (115200) and USB-B CDC ACM
+(`ttyGS0`). PID 1 starts both gettys before any panel MMIO, then panel init,
+the PNLC touch bridge and the UI. The factory MAC is applied only with
+`wing.apply_mac=1` or `/etc/wing-apply-mac`, because reading it remuxes the
+NOR pads (wing-sysconfig restores them afterwards).
+
+## 5. Passive diagnostics
+
+See [the diagnostic image and USB recorder](tools/wing-t55-diag/README.md):
+Linux enumeration without SPI children or FPGA probe.
+
+## 6. Fabric identity
+
+The OpenAudioFPGA `platforms/wing_trion/fabric_id` bench image checks the
+five identity words and measures R2 (49.152 MHz) and M3 (50 MHz) from the
+fabric clock counters. It shares `configs/imx6dl-wing-t55.dtsi` with this
+image. Do not continue without its pass result.
+
+## 7. DSP identity (product image, as root)
+
+```sh
+wing-t55 pads                               # read-only IOMUXC check against the DT
+wing-t55 load --bench-muted --clocks-verified
+wing-t55 clocks                             # R2, M3, DSP CLKIN, BCLK: Hz and ppm, ±500 ppm
+wing-t55 boot-dsp {1|2|4} --bench-muted     # one core per call
+wing-t55 io-enable {0|1|2|3}                # bit 0 W9 PHY reset, bit 1 Port B sync
+```
+
+`load` checks the pads, uploads the bitstream over SS0 with no chip select,
+prints how long CDONE takes after CRESET_N, enables SPIBone only for the
+expected build ID and verifies identity. `clocks` reads the counters twice
+about 1 s apart with `CLOCK_MONOTONIC_RAW` and only reads. `boot-dsp`
+releases one reset, sends the target-prefixed loader as one SS0 message
+and requires an armed, CRC- and nonce-checked WDSP v1 IDENTIFY reply. Any
+failure after the reset release puts that DSP back into reset. DSP3 is
+blocked: its reset is not qualified and A9 must stay an input. W9 and the
+Port B sync pads stay tri-state until `io-enable` is run after identity.
+
+`wing-t55` and OMC coordinate through `/run/wing-t55.lock` and the root-only
+receipt `/run/omc-wing-fpga.json`, which binds manifest, bitstream, build ID
+and SS1 endpoint. `dsp_runtime_mask` gains bit `n − 1` only after DSP `n`
+qualified. A failed mutating step leaves no receipt; reload the fabric.
+
+## 8. Product
+
+OMC is never started automatically. After step 7:
+`omc --wing-t55-loaded /run/omc-wing-fpga.json --wing-t55-run`. Without the
+FPGA, `omc --wing-t55-ui-offline` serves the UI's OSC on loopback. Logs:
+`/tmp/openwing-ui.log`, `/tmp/wing-touch-uinput.log`,
+`/run/openwing-ui/{render,touch}`.
+
+The SPIBone driver is based on Mala's [OpenAudioFPGA history](https://github.com/malarisch/OpenAudioFPGA/commit/c56ef3ecdd7b2c2c0b7844788cd40c45964d87c4)
+and [SPIBone/Wishbone implementation](https://github.com/malarisch/OpenAudioFPGA/commit/7d2869acdcff4a0a1952b74bf9b5fe45e37ff7dd).
+Driver source and notices are copied byte-for-byte; the UAPI keeps
+`GPL-2.0-or-later WITH Linux-syscall-note`.
+
+## Tests (no hardware)
+
+```sh
+(cd tools && python3 -m unittest)       # OPENAUDIOFPGA_DIR=… also runs the driver staging test
+python3 -B tools/wing-t55-diag/test_diag.py
+```
+
+`tools/test_wing_t55.py` runs `wing-t55` linked with `tools/test_wing_t55.c`
+(`-Wl,--wrap=open,--wrap=ioctl,--wrap=fopen,--wrap=getrandom,--wrap=mmap,--wrap=munmap`)
+in a disposable root container with a staged bundle in `/usr/share/wing-t55`
+and a tmpfs `/run`; see the header of `tools/test_wing_t55.c`.
+`cc -Wall -Wextra -Werror tools/test_wing_touch_uinput.c -o /tmp/test-touch && /tmp/test-touch`
+tests the PNLC touch bridge (it includes `wing-touch-uinput.c`).
 
 # Social, Web, Community
 
