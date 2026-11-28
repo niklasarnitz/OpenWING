@@ -316,6 +316,17 @@ static bool read_spi_flash_config(wing_config_store_t *store) {
         return false;
     }
 
+    /* The kernel's ECSPI1 and the flash-wp hog own these pads. Save everything
+     * this read changes and put it back afterwards, so the NOR controller and
+     * /WP are as Linux left them. */
+    static const uint32_t pad_regs[] = {0x0144, 0x0514, 0x0148, 0x0518, 0x014c, 0x051c,
+                                        0x01cc, 0x059c, 0x0150, 0x0520, 0x0168, 0x0538};
+    uint32_t saved_pads[sizeof pad_regs / sizeof pad_regs[0]];
+    for (size_t i = 0; i < sizeof pad_regs / sizeof pad_regs[0]; i++) saved_pads[i] = readl(iomuxc, pad_regs[i]);
+    const uint32_t bits2 = 1u << 30, bits3 = (1u << 16) | (1u << 17) | (1u << 18) | (1u << 19) | (1u << 25);
+    uint32_t saved_dr2 = readl(gpio2, GPIO_DR), saved_gdir2 = readl(gpio2, GPIO_GDIR);
+    uint32_t saved_dr3 = readl(gpio3, GPIO_DR), saved_gdir3 = readl(gpio3, GPIO_GDIR);
+
     /* Configure Pinmux to GPIO Mode (matching stock spiflash.cpp) */
     writel(iomuxc, 0x0144, 0x05); writel(iomuxc, 0x0514, 0x1b0b0); /* EIM_D16: GPIO3_16 (SCLK) */
     writel(iomuxc, 0x0148, 0x15); writel(iomuxc, 0x0518, 0x1b0b0); /* EIM_D17: GPIO3_17 (MISO, SION=1) */
@@ -377,6 +388,13 @@ static bool read_spi_flash_config(wing_config_store_t *store) {
         snprintf(store->source_path, sizeof(store->source_path),
                  "SPI NOR Flash (%s, 0x%06X)", flash_name, FLASH_FACTORY_CFG_ADDR);
     }
+
+    /* GPIO levels and directions first (only the bits used here), then the mux. */
+    writel(gpio2, GPIO_DR, (readl(gpio2, GPIO_DR) & ~bits2) | (saved_dr2 & bits2));
+    writel(gpio2, GPIO_GDIR, (readl(gpio2, GPIO_GDIR) & ~bits2) | (saved_gdir2 & bits2));
+    writel(gpio3, GPIO_DR, (readl(gpio3, GPIO_DR) & ~bits3) | (saved_dr3 & bits3));
+    writel(gpio3, GPIO_GDIR, (readl(gpio3, GPIO_GDIR) & ~bits3) | (saved_gdir3 & bits3));
+    for (size_t i = 0; i < sizeof pad_regs / sizeof pad_regs[0]; i++) writel(iomuxc, pad_regs[i], saved_pads[i]);
 
     munmap(iomuxc, 0x1000);
     munmap(gpio2, 0x1000);
