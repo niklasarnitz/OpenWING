@@ -402,20 +402,6 @@ for option in SPIBONE SERIAL_IMX DEVTMPFS INPUT_EVDEV INPUT_UINPUT HID_MULTITOUC
     fi
 done
 make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" -j"$(nproc)" zImage nxp/imx/imx6dl-wing-t55.dtb
-# The image must not reach the eMMC or rewrite the NOR: keep USDHC3 off and
-# every NOR partition read-only in the DTB that actually ships.
-dtb=arch/arm/boot/dts/nxp/imx/imx6dl-wing-t55.dtb
-nor=/soc/bus@2000000/spba-bus@2000000/spi@2008000/flash@0/partitions
-if [[ "$(fdtget -t s "${dtb}" /soc/bus@2100000/mmc@2198000 status)" != disabled ]]; then
-    echo "[error] USDHC3 (eMMC) must be disabled in the T55 DTB" >&2
-    exit 1
-fi
-for partition in $(fdtget -l "${dtb}" "${nor}"); do
-    if ! fdtget -p "${dtb}" "${nor}/${partition}" | grep -Fxq read-only; then
-        echo "[error] NOR ${partition} must be read-only in the T55 DTB" >&2
-        exit 1
-    fi
-done
 for symbol in spibone_probe uinput_misc_init; do
     if ! grep -qw "${symbol}" System.map; then
         echo "[error] ${symbol} missing from linked ARM kernel" >&2
@@ -440,8 +426,9 @@ cp arch/arm/boot/dts/nxp/imx/imx6dl-wing-t55.dtb "${OUT_DIR}/imx6dl-wing-t55.dtb
 cp "${BUILD_DIR}/initramfs.cpio.gz" "${OUT_DIR}/wing-t55-initramfs.cpio.gz"
 
 echo "[build] wingfw package"
+# The wrapper refuses a U-Boot or DTB that could write the eMMC or the NOR.
 python3 "${ROOT_DIR}/tools/build_linux_wingfw.py" \
-    --uboot-imx "${UBOOT_IMX}" \
+    --uboot-imx "${UBOOT_IMX}" --uboot-config "${OUT_DIR}/u-boot-linux.config" \
     --kernel "${OUT_DIR}/wing-t55-zImage" \
     --dtb "${OUT_DIR}/imx6dl-wing-t55.dtb" \
     --initramfs "${OUT_DIR}/wing-t55-initramfs.cpio.gz" \

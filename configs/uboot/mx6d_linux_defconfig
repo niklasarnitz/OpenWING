@@ -33,17 +33,27 @@ CONFIG_HUSH_PARSER=y
 CONFIG_SYS_MAXARGS=32
 CONFIG_SYS_PBSIZE=532
 
+# Nothing here may write the eMMC, the NOR or the environment: the rollback
+# (reinstalling a rewrapped stock .wingfw) needs the stock eMMC partition
+# layout. tools/wing_layout_guard.py refuses a .config with any of these.
 CONFIG_CMD_MEMORY=y
 # CONFIG_CMD_FLASH is not set
 CONFIG_CMD_GPIO=y
-CONFIG_CMD_MMC=y
-CONFIG_CMD_USB=y
-CONFIG_CMD_USB_MASS_STORAGE=y
+# CONFIG_CMD_MMC is not set
+# CONFIG_CMD_GPT is not set
+# CONFIG_CMD_USB is not set
+# CONFIG_CMD_USB_MASS_STORAGE is not set
+# CONFIG_CMD_FASTBOOT is not set
+# CONFIG_CMD_DFU is not set
+# CONFIG_CMD_SAVEENV is not set
+# CONFIG_CMD_ERASEENV is not set
+# CONFIG_CMD_FS_GENERIC is not set
+# CONFIG_CMD_EXT2 is not set
+# CONFIG_CMD_EXT4 is not set
+# CONFIG_CMD_FAT is not set
+# CONFIG_CMD_SF is not set
+# CONFIG_CMD_MTD is not set
 CONFIG_CMD_CACHE=y
-CONFIG_CMD_EXT2=y
-CONFIG_CMD_EXT4=y
-CONFIG_CMD_FAT=y
-CONFIG_CMD_FS_GENERIC=y
 
 # Linux boot plumbing.
 CONFIG_FIT=y
@@ -78,7 +88,6 @@ CONFIG_CI_UDC=y
 CONFIG_USB_GADGET_DOWNLOAD=y
 CONFIG_USB_FUNCTION_ACM=y
 
-CONFIG_CMD_SF=y
 CONFIG_SPI=y
 CONFIG_MXC_SPI=y
 CONFIG_MTD=y

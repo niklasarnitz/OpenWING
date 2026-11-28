@@ -24,7 +24,6 @@ kernel_pid=$!
     patch -p1 < /src/patches/uboot/behringer-wing-imx6s.patch
     cp /src/configs/uboot/mx6d_linux_defconfig configs/
     make mx6d_linux_defconfig
-    scripts/config --disable CMD_SF --disable CMD_MMC --disable CMD_USB_MASS_STORAGE
     make olddefconfig
     make -j"$jobs" u-boot-dtb.imx
 )
@@ -76,7 +75,7 @@ name=wing-compact-t55-diag.wingfw
 stage=$(mktemp -d /out/.t55-diag.XXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 PYTHONDONTWRITEBYTECODE=1 python3 /src/tools/build_linux_wingfw.py \
-    --uboot-imx "$uboot" --kernel "$kernel" --dtb "$dtb" --initramfs initramfs.cpio.gz \
+    --uboot-imx "$uboot" --uboot-config u-boot-2024.01/.config --kernel "$kernel" --dtb "$dtb" --initramfs initramfs.cpio.gz \
     --fit-output "$stage/wing-t55-diag.itb" --version linux-t55-diag \
     --cdate "$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d_%H:%M:%S)" -o "$stage/$name"
 cp initramfs.cpio.gz "$stage/wing-t55-diag-initramfs.cpio.gz"
