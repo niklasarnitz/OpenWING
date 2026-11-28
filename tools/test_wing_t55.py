@@ -60,6 +60,7 @@ def main():
     assert not receipt.exists()
     loaded = run(*load)
     assert "ms after the last configuration byte" in loaded.stdout, loaded
+    assert loaded.stdout.index("full FPGA from byte zero") < loaded.stdout.index("16-byte 0xFF trailer"), loaded
     expect_mask(0)
     pristine = receipt.read_bytes()
 

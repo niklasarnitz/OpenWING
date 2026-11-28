@@ -18,7 +18,7 @@
 
 enum { NONE, SS0, SS1, GPIO2, GPIO4, CDONE, CRESET, MEM };
 static int kinds[1024];
-static bool released, no_cs;
+static bool released, no_cs, trailer;
 static unsigned offset, image_size, reset_bits;
 static FILE *reference;
 static bool offline_set, enabled;
@@ -153,15 +153,14 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
     } else if (op == GPIO_V2_LINE_GET_VALUES_IOCTL) {
         struct gpio_v2_line_values *v = arg;
         assert(kind == CDONE && v->mask == 1);
-        v->bits = !fault("no-done") && (fault("stale-done") || getenv("PRELOADED") ||
-                   (image_size && offset == image_size));
+        v->bits = !fault("no-done") && (fault("stale-done") || getenv("PRELOADED") || trailer);
     } else if (op == SPIBONE_IOC_SET_STATE) {
         assert(kind == SS1 && *(uint32_t *)arg == SPIBONE_STATE_OFFLINE);
         offline_set = true;
         enabled = false;
         puts("SPIBone offline");
     } else if (op == SPIBONE_IOC_WING_ENABLE) {
-        assert(kind == SS1 && offline_set && !enabled && !no_cs && image_size && offset == image_size);
+        assert(kind == SS1 && offline_set && !enabled && !no_cs && image_size && offset == image_size && trailer);
         assert(*(uint32_t *)arg == strtoul(getenv("TEST_BUILD_ID"), NULL, 10));
         puts("SPIBone identity gate");
         if (fault("gate")) return -1;
@@ -222,7 +221,13 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
         uint8_t *rx = (uint8_t *)(uintptr_t)x->rx_buf;
         assert(kind == SS0 && x->bits_per_word == 8 && !x->cs_change);
         assert(x->speed_hz == (rx ? 10000 : 2000000));
-        if (kind == SS0 && no_cs) {
+        if (kind == SS0 && no_cs && image_size && offset == image_size) {
+            /* Exactly one 16-byte 0xFF trailer after the complete image, as stock. */
+            assert(!trailer && !rx && x->len == 16);
+            for (unsigned i = 0; i < 16; ++i) assert(tx[i] == 0xff);
+            trailer = true;
+            puts("16-byte 0xFF trailer");
+        } else if (kind == SS0 && no_cs) {
             assert(released && !rx && x->len <= 1024);
             if (!reference) {
                 puts("passive transfer started");

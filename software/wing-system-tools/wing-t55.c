@@ -293,6 +293,10 @@ static void load_fpga(int ctrl, int done, const uint8_t *bytes) {
         require(transfer(config, bytes + offset, NULL, len, SPI_HZ), "short or failed passive SPI upload");
         offset += len;
     }
+    /* As stock: 16 bytes of 0xFF after the image clock the T55 into user mode. */
+    static const uint8_t trailer[16] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                                        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    require(transfer(config, trailer, NULL, sizeof trailer, SPI_HZ), "short or failed passive SPI upload");
     double sent = now_s(), high = -1;
     while (now_s() - sent < 0.1 && (high = cdone(done) ? now_s() : -1) < 0) pause_us(50);
     require(high >= 0 && cdone(done), "CDONE did not assert after full passive SPI upload");
