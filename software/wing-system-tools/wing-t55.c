@@ -26,6 +26,8 @@
 #define MANIFEST BUNDLE "manifest.json"
 #define RECEIPT "omc-wing-fpga.json"
 #define SS0 "/dev/spidev1.0"
+#define SS3 "/dev/spidev1.2" /* Stock target 3 (G1), Linux chip-select index 2. */
+#define SS3_HZ 1875000u
 #define SPI_HZ 2000000u
 #define RESET_MASK 0x0fu /* DSP1-4 on U12, B14, A9, A2; released (1) at rest, as stock idles them. */
 #include "spibone_uapi.h"
@@ -41,11 +43,22 @@ struct counter { const char *name; uint32_t addr, nominal_hz; };
 #include "wing-t55-bundle.h"
 
 static int changing_ctrl = -1;
+static int local_ctrl = -1; /* Set only AFTER positive fabric identification. */
 /* Armed from a DSP's reset pulse until it is qualified; a failure holds it in reset. */
 static int reset_ctrl = -1;
 static uint32_t reset_restore;
 static void require(bool ok, const char *what) {
     if (!ok) {
+        if (local_ctrl >= 0) {
+            /* Never raise M15 here: idle=0x18 would latch a short shift. */
+            struct spibone_wb_xfer reg = {.addr = ADDA, .val = ADDA_COMPACT_LANES};
+            if (ioctl(local_ctrl, SPIBONE_IOC_POKE, &reg) || ioctl(local_ctrl, SPIBONE_IOC_PEEK, &reg) ||
+                reg.val != ADDA_COMPACT_LANES)
+                fputs("wing-t55: cannot confirm local mute/reset; disconnect outputs and power-cycle\n", stderr);
+            reg = (struct spibone_wb_xfer){.addr = HA, .val = 0};
+            if (ioctl(local_ctrl, SPIBONE_IOC_POKE, &reg) || ioctl(local_ctrl, SPIBONE_IOC_PEEK, &reg) || reg.val)
+                fputs("wing-t55: cannot confirm closed SS3 gate; power-cycle\n", stderr);
+        }
         if (reset_ctrl >= 0) {
             /* Put the DSP back into reset before going offline; offline alone leaves it running. */
             struct spibone_wb_xfer reg = {.addr = RESET_RELEASE, .val = reset_restore};
@@ -223,9 +236,8 @@ static bool cdone(int fd) {
     return (values.bits & 1) != 0;
 }
 
-static void spi_mode(int fd, uint32_t mode) {
+static void spi_mode(int fd, uint32_t mode, uint32_t speed) {
     uint8_t bits = 8;
-    uint32_t speed = SPI_HZ;
     require(!ioctl(fd, SPI_IOC_WR_MODE32, &mode) && !ioctl(fd, SPI_IOC_WR_BITS_PER_WORD, &bits) &&
             !ioctl(fd, SPI_IOC_WR_MAX_SPEED_HZ, &speed), "could not configure SPI mode/width/speed");
 }
@@ -233,7 +245,7 @@ static void spi_mode(int fd, uint32_t mode) {
 static int open_spi(const char *path) {
     int fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
     require(fd >= 0, path);
-    spi_mode(fd, SPI_MODE_0);
+    spi_mode(fd, SPI_MODE_0, !strcmp(path, SS3) ? SS3_HZ : SPI_HZ);
     return fd;
 }
 
@@ -273,7 +285,7 @@ static void check_safe(int ctrl) {
 static void load_fpga(int ctrl, int done, const uint8_t *bytes) {
     int config = open_spi(SS0);
     /* The SPI core owns both GPIO CS lines; NO_CS clocks the passive loader with neither selected. */
-    spi_mode(config, SPI_MODE_0 | SPI_NO_CS);
+    spi_mode(config, SPI_MODE_0 | SPI_NO_CS, SPI_HZ);
     int reset = gpio_line("T55_CRESET_N", 17, true);
     /* Timestamped polls replace guesses: report how long CDONE takes to follow CRESET_N. */
     double asserted = now_s(), low = -1;
@@ -303,7 +315,7 @@ static void load_fpga(int ctrl, int done, const uint8_t *bytes) {
     printf("CDONE low %.3f ms after CRESET_N assert; high %.3f ms after the last configuration byte"
            " (%.3f ms after CRESET_N release)\n",
            (low - asserted) * 1e3, (high - sent) * 1e3, (high - released) * 1e3);
-    spi_mode(config, SPI_MODE_0);
+    spi_mode(config, SPI_MODE_0, SPI_HZ);
     close(config);
     close(reset);
     uint32_t build_id = FABRIC_BUILD_ID;
@@ -443,6 +455,7 @@ static const struct pad {
     {"MISO EIM_OE", 0x1d8, 0x5a8, 0x7f8, 0x02, 2, 0x1b0b0},
     {"SS0 V6 EIM_LBA", 0x1d4, 0x5a4, 0, 0x05, 0, 0x1b0b0},
     {"SS1 J2 EIM_RW", 0x1dc, 0x5ac, 0, 0x05, 0, 0x1b0b0},
+    {"SS3 G1 EIM_D25", 0x168, 0x538, 0, 0x05, 0, 0x1b0b0},
     {"GPIO6_3 CSI0_DAT17", 0x068, 0x37c, 0, 0x05, 0, 0x1b0b0}, /* stock's MDIO-force gate */
 };
 #define MUX_BITS 0x17u     /* MUX_MODE and SION */
@@ -505,12 +518,62 @@ static bool measure_clocks(int ctrl) {
     return ok;
 }
 
+#define LOCAL_READY (ADDA_FSYNC_ENABLE | ADDA_COMPACT_LANES | ADDA_DA_RESET_G14 | ADDA_AD_RESET_D14)
+
+static void local_set(int ctrl, uint32_t reg, uint32_t value) {
+    spibone(ctrl, true, reg, value);
+    require(spibone(ctrl, false, reg, 0) == value, "local control readback failed");
+}
+
+static void ss3_frame(int fd, const uint8_t *bytes, size_t len) {
+    require(transfer(fd, bytes, NULL, len, SS3_HZ), "short or failed SS3 transfer; reload before retry");
+}
+
+static void shift_ha(int ctrl, int done, int fd, const uint8_t image[27]) {
+    local_set(ctrl, HA, 0x14);
+    ss3_frame(fd, image, 27); /* One message, 216 clocks, no per-byte CS changes. */
+    verify_identity(ctrl, done);
+    local_set(ctrl, HA, 0x18); /* The only rising latch edge, after the full image. */
+}
+
+static void init_adda(int ctrl, int done, int fd) {
+    static const uint8_t adc[] = {0x9e, 0x01, 0x8b};
+    static const struct { uint8_t len, bytes[9]; } dac[] = {
+        {3,{0x98,0x08,0xc0}}, {9,{0x98,0x82,0x10,0x09,0,0,0,0x30,0x40}},
+        {4,{0x30,0x82,0x81,0xc0}}, {3,{0x30,0x08,0}}, {3,{0x30,0x02,0x80}},
+        {2,{0x40,0xad}}, {2,{0x41,0x86}}, {2,{0x44,0}},
+    };
+    /* Step 1: inverted code 00, clear each phantom bit. Three identical octets of channels. */
+    static const uint8_t unity[27] = {
+        0xff,0xff,0xf7,0xdf,0xbd,0xff,0xdf,0x7b,0xdf,
+        0xff,0xff,0xf7,0xdf,0xbd,0xff,0xdf,0x7b,0xdf,
+        0xff,0xff,0xf7,0xdf,0xbd,0xff,0xdf,0x7b,0xdf,
+    };
+    pause_ms(2); /* Stock mute-settling interval before reset. */
+    local_set(ctrl, ADDA, ADDA_COMPACT_LANES | ADDA_FSYNC_ENABLE); /* Resets low; U10 input. */
+    /* FS runs continuously while muted. Qualify its clock source and fabric ready;
+     * the ABI has no board-level F13 feedback. */
+    require(measure_clocks(ctrl), "fabric clocks outside the limits");
+    verify_identity(ctrl, done);
+    local_set(ctrl, ADDA, LOCAL_READY); /* Release converter resets onto running clocks. */
+    /* 0x1b has M15 high. Never enter it from latch-low (including after reload
+     * with unknown board shift contents) without first clocking a full known image. */
+    if (!(spibone(ctrl, false, HA, 0) & HA_LATCH_M15)) shift_ha(ctrl, done, fd, unity);
+    local_set(ctrl, HA, 0x1b);
+    for (unsigned i = 0; i < 27; ++i) ss3_frame(fd, adc, sizeof adc);
+    local_set(ctrl, HA, 0x1a);
+    for (unsigned i = 0; i < sizeof dac / sizeof dac[0]; ++i) ss3_frame(fd, dac[i].bytes, dac[i].len);
+    local_set(ctrl, HA, 0x18);
+    shift_ha(ctrl, done, fd, unity);
+}
+
 static const char usage[] =
     "usage: wing-t55 pads\n"
     "       wing-t55 load --bench-muted --clocks-verified\n"
     "       wing-t55 clocks\n"
     "       wing-t55 io-enable {0-7}   (bit 0 W9, 1 Port B sync, 2 L5)\n"
     "       wing-t55 mdio-init\n"
+    "       wing-t55 adda-init | adda-mute {on|off} | ha-write <54 hex digits>\n"
     "       wing-t55 boot-dsp {1|2|3|4} --bench-muted";
 
 int main(int argc, char **argv) {
@@ -529,9 +592,20 @@ int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(command, "boot-dsp") && !strcmp(argv[3], "--bench-muted") &&
         strlen(argv[2]) == 1 && argv[2][0] >= '1' && argv[2][0] <= '4') core = argv[2][0] - '0';
     int io = -1;
+    bool adda = argc == 2 && !strcmp(command, "adda-init");
+    bool mute = argc == 3 && !strcmp(command, "adda-mute") && (!strcmp(argv[2], "on") || !strcmp(argv[2], "off"));
+    bool ha = argc == 3 && !strcmp(command, "ha-write");
+    uint8_t gain[27];
+    if (ha) {
+        require(strlen(argv[2]) == 54 && strspn(argv[2], "0123456789abcdefABCDEF") == 54, usage);
+        for (size_t i = 0; i < sizeof gain; ++i) {
+            char pair[] = {argv[2][2*i], argv[2][2*i+1], 0};
+            gain[i] = strtoul(pair, NULL, 16);
+        }
+    }
     if (argc == 3 && !strcmp(command, "io-enable") && strlen(argv[2]) == 1 && argv[2][0] >= '0' &&
         (unsigned)(argv[2][0] - '0') <= IO_ENABLE_MASK) io = argv[2][0] - '0';
-    require(load || core || clocks || pads_only || io >= 0 || mdio, usage);
+    require(load || core || clocks || pads_only || io >= 0 || mdio || adda || mute || ha, usage);
     require(io < 0 || !(io & IO_PHY_AB_RESET_W9) || (io & IO_PHY_RESET_L5),
             "W9 is released only after L5 (stock order); request both");
     require(geteuid() == 0 && access("/etc/wing-t55", F_OK) == 0, "requires the T55 product image and root");
@@ -563,6 +637,27 @@ int main(int argc, char **argv) {
         bool ok = measure_clocks(ctrl);
         verify_identity(ctrl, done);
         require(ok, "fabric clocks outside the limits");
+    } else if (adda || mute || ha) {
+        verify_identity(ctrl, done);
+        local_ctrl = ctrl;
+        uint32_t state = spibone(ctrl, false, ADDA, 0);
+        bool unmute = (mute && !strcmp(argv[2], "off")) || (ha && (state & ADDA_MUTEOFF_U14));
+        state &= ~ADDA_MUTEOFF_U14;
+        local_set(ctrl, ADDA, state); /* Mute first; interrupted shifts remain muted. */
+        if (!adda && (ha || unmute))
+            require(state == LOCAL_READY && spibone(ctrl, false, HA, 0) == 0x18, "adda-init required");
+        if (adda || ha) {
+            int fd = open_spi(SS3);
+            if (adda) init_adda(ctrl, done, fd);
+            else shift_ha(ctrl, done, fd, gain);
+            close(fd);
+        }
+        if (unmute) {
+            verify_identity(ctrl, done);
+            require(spibone(ctrl, false, ADDA, 0) == LOCAL_READY && spibone(ctrl, false, HA, 0) == 0x18,
+                    "cannot confirm local converter configuration");
+            local_set(ctrl, ADDA, LOCAL_READY | ADDA_MUTEOFF_U14);
+        }
     } else if (io >= 0) {
         /* PHY resets and Port B sync pads: low until requested, released after identity. */
         verify_identity(ctrl, done);

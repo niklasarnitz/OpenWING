@@ -5,11 +5,11 @@
   "toolchain": "Efinity 2026.1.132",
   "abi_version": 131072,
   "magic": 1464421959,
-  "build_id": 826955155,
-  "source_sha256": "314a5593c4358aafcd3e66f82a1236ac6d7e04edb29bcb973b2b3bb193389728",
-  "source_commit": "46c73bd54406c652ee7fa8c7dfbf5031f39d128e",
-  "source_dirty": false,
-  "feature_flags": 127,
+  "build_id": 2845552051,
+  "source_sha256": "a99badb35a46d76764b00afaf394317f1b999fe1068aa4a75262fc24d9ea33ef",
+  "source_commit": "494b9cd1e791179bb75b7c09fb29676845a0fdb7",
+  "source_dirty": true,
+  "feature_flags": 255,
   "num_inputs": 768,
   "num_outputs": 768,
   "num_aes50_ports": 1,
@@ -46,14 +46,14 @@
       "offset": 6152,
       "width": 32,
       "access": "RO",
-      "value": 826955155
+      "value": 2845552051
     },
     {
       "name": "wing_capabilities",
       "offset": 6156,
       "width": 32,
       "access": "RO",
-      "value": 127
+      "value": 255
     },
     {
       "name": "wing_status",
@@ -141,6 +141,37 @@
       },
       "reset": 0,
       "write_mask": 3
+    },
+    {
+      "name": "wing_adda",
+      "offset": 6200,
+      "width": 32,
+      "access": "RW",
+      "bits": {
+        "fsync_enable": 6,
+        "muteoff_u14": 8,
+        "compact_lanes": 12,
+        "adda_hold": 18,
+        "da_reset_g14": 25,
+        "ad_reset_d14": 26
+      },
+      "reset": 0,
+      "write_mask": 100929856
+    },
+    {
+      "name": "wing_ha",
+      "offset": 6204,
+      "width": 32,
+      "access": "RW",
+      "bits": {
+        "select_k15": 0,
+        "select_r12": 1,
+        "ss3_gate": 2,
+        "latch_m15": 3,
+        "l15_low": 4
+      },
+      "reset": 0,
+      "write_mask": 31
     }
   ],
   "routing": {
@@ -160,9 +191,9 @@
     "address_unit": "byte"
   },
   "csr_sha256": {
-    "csr.csv": "7ad587643d9d24229ceb04c68ccfd31c34faa09d0eb39deec4306162a9e85574",
-    "csr.json": "602b4369e8749a79d998dbb823eea5c305041d3aafe371112181a9b80ab722c8",
-    "software/include/generated/csr.h": "bc7760f006bd9982ed34ae1838b1dbace59b8c20567fbc4e07265248a7b8342b"
+    "csr.csv": "9094ccb3caeb4c88277831f3bac7f67c3f5bb169ebaf6cef52b1c897bedbc88c",
+    "csr.json": "7498131ab34b1908b9d571041d7b1dd83b3a164d4ff0308c9407f7a6dc24ff2d",
+    "software/include/generated/csr.h": "7219a883aa25267f0189519602ba60cbc687bf0e424ea5dc5ffb743710202207"
   },
   "bitstream": {
     "file": "wing-fpga.hex.bin",
@@ -1718,6 +1749,174 @@
         "id": 420,
         "aes50": "B",
         "channel": 48
+      },
+      {
+        "id": 469,
+        "local": "LOCAL IN",
+        "channel": 1,
+        "lane": "G13",
+        "slot": 0
+      },
+      {
+        "id": 470,
+        "local": "LOCAL IN",
+        "channel": 2,
+        "lane": "G13",
+        "slot": 1
+      },
+      {
+        "id": 471,
+        "local": "LOCAL IN",
+        "channel": 3,
+        "lane": "G13",
+        "slot": 2
+      },
+      {
+        "id": 472,
+        "local": "LOCAL IN",
+        "channel": 4,
+        "lane": "G13",
+        "slot": 3
+      },
+      {
+        "id": 473,
+        "local": "LOCAL IN",
+        "channel": 5,
+        "lane": "G13",
+        "slot": 4
+      },
+      {
+        "id": 474,
+        "local": "LOCAL IN",
+        "channel": 6,
+        "lane": "G13",
+        "slot": 5
+      },
+      {
+        "id": 475,
+        "local": "LOCAL IN",
+        "channel": 7,
+        "lane": "G13",
+        "slot": 6
+      },
+      {
+        "id": 476,
+        "local": "LOCAL IN",
+        "channel": 8,
+        "lane": "G13",
+        "slot": 7
+      },
+      {
+        "id": 477,
+        "local": "LOCAL IN",
+        "channel": 9,
+        "lane": "V11",
+        "slot": 0
+      },
+      {
+        "id": 478,
+        "local": "LOCAL IN",
+        "channel": 10,
+        "lane": "V11",
+        "slot": 1
+      },
+      {
+        "id": 479,
+        "local": "LOCAL IN",
+        "channel": 11,
+        "lane": "V11",
+        "slot": 2
+      },
+      {
+        "id": 480,
+        "local": "LOCAL IN",
+        "channel": 12,
+        "lane": "V11",
+        "slot": 3
+      },
+      {
+        "id": 481,
+        "local": "LOCAL IN",
+        "channel": 13,
+        "lane": "V11",
+        "slot": 4
+      },
+      {
+        "id": 482,
+        "local": "LOCAL IN",
+        "channel": 14,
+        "lane": "V11",
+        "slot": 5
+      },
+      {
+        "id": 483,
+        "local": "LOCAL IN",
+        "channel": 15,
+        "lane": "V11",
+        "slot": 6
+      },
+      {
+        "id": 484,
+        "local": "LOCAL IN",
+        "channel": 16,
+        "lane": "V11",
+        "slot": 7
+      },
+      {
+        "id": 485,
+        "local": "LOCAL IN",
+        "channel": 17,
+        "lane": "U10",
+        "slot": 0
+      },
+      {
+        "id": 486,
+        "local": "LOCAL IN",
+        "channel": 18,
+        "lane": "U10",
+        "slot": 1
+      },
+      {
+        "id": 487,
+        "local": "LOCAL IN",
+        "channel": 19,
+        "lane": "U10",
+        "slot": 2
+      },
+      {
+        "id": 488,
+        "local": "LOCAL IN",
+        "channel": 20,
+        "lane": "U10",
+        "slot": 3
+      },
+      {
+        "id": 489,
+        "local": "LOCAL IN",
+        "channel": 21,
+        "lane": "U10",
+        "slot": 4
+      },
+      {
+        "id": 490,
+        "local": "LOCAL IN",
+        "channel": 22,
+        "lane": "U10",
+        "slot": 5
+      },
+      {
+        "id": 491,
+        "local": "LOCAL IN",
+        "channel": 23,
+        "lane": "U10",
+        "slot": 6
+      },
+      {
+        "id": 492,
+        "local": "LOCAL IN",
+        "channel": 24,
+        "lane": "U10",
+        "slot": 7
       }
     ],
     "destinations": [
@@ -3256,6 +3455,76 @@
         "id": 419,
         "aes50": "B",
         "channel": 48
+      },
+      {
+        "id": 468,
+        "local": "LOCAL OUT",
+        "channel": 1,
+        "lane": "V10",
+        "slot": 0
+      },
+      {
+        "id": 469,
+        "local": "LOCAL OUT",
+        "channel": 2,
+        "lane": "V10",
+        "slot": 1
+      },
+      {
+        "id": 470,
+        "local": "LOCAL OUT",
+        "channel": 3,
+        "lane": "V14",
+        "slot": 0
+      },
+      {
+        "id": 471,
+        "local": "LOCAL OUT",
+        "channel": 4,
+        "lane": "V14",
+        "slot": 1
+      },
+      {
+        "id": 472,
+        "local": "LOCAL OUT",
+        "channel": 5,
+        "lane": "H14",
+        "slot": 0
+      },
+      {
+        "id": 473,
+        "local": "LOCAL OUT",
+        "channel": 6,
+        "lane": "H14",
+        "slot": 1
+      },
+      {
+        "id": 474,
+        "local": "LOCAL OUT",
+        "channel": 7,
+        "lane": "U11",
+        "slot": 0
+      },
+      {
+        "id": 475,
+        "local": "LOCAL OUT",
+        "channel": 8,
+        "lane": "U11",
+        "slot": 1
+      },
+      {
+        "id": 476,
+        "local": "AUX OUT",
+        "channel": 7,
+        "lane": "G15",
+        "slot": 0
+      },
+      {
+        "id": 477,
+        "local": "AUX OUT",
+        "channel": 8,
+        "lane": "G15",
+        "slot": 1
       }
     ]
   }

@@ -412,3 +412,24 @@
 };
 
 #include "imx6dl-wing-t55.dtsi"
+
+/* Product only. The isolated fabric-ID bench shares the two-select dtsi. */
+&ecspi1 {
+	status = "disabled"; /* NOR /HOLD shares G1: no concurrent flash traffic. */
+};
+
+&iomuxc {
+	pinctrl_ss3: ss3grp {
+		fsl,pins = <MX6QDL_PAD_EIM_D25__GPIO3_IO25 0x1b0b0>;
+	};
+};
+
+&ecspi2 {
+	pinctrl-0 = <&pinctrl_ecspi2 &pinctrl_t55_cs &pinctrl_fpga_ctrl &pinctrl_ss3>;
+	cs-gpios = <&gpio2 27 GPIO_ACTIVE_LOW>, <&gpio2 26 GPIO_ACTIVE_LOW>, <&gpio3 25 GPIO_ACTIVE_LOW>;
+	headamp@2 {
+		compatible = "rohm,dh2228fv"; /* Linux 6.6 spidev binding */
+		reg = <2>;
+		spi-max-frequency = <1875000>;
+	};
+};

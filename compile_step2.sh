@@ -269,7 +269,7 @@ fi
 echo "[build] System Tools"
 
 tools="${ROOT_DIR}/software/wing-system-tools"
-"${CROSS_COMPILE}gcc" -Os -static -Wall -Wextra -o "${ROOTFS_DIR}/usr/bin/wing-sysconfig" "${tools}/wing-sysconfig.c"
+"${CROSS_COMPILE}gcc" -Os -static -Wall -Wextra -DWING_T55_LOCAL_IO -o "${ROOTFS_DIR}/usr/bin/wing-sysconfig" "${tools}/wing-sysconfig.c"
 "${CROSS_COMPILE}gcc" -Os -static -Wall -Wextra -o "${ROOTFS_DIR}/usr/bin/wing-panel-init" "${tools}/wing-panel-init.c"
 "${CROSS_COMPILE}gcc" -mcpu=cortex-a9 -Os -static -Wall -Wextra -Werror \
     -o "${ROOTFS_DIR}/usr/bin/wing-touch-uinput" "${tools}/wing-touch-uinput.c"
@@ -423,6 +423,7 @@ cp .config "${OUT_DIR}/wing-t55-kernel.config"
 ############################################################
 cp arch/arm/boot/zImage "${OUT_DIR}/wing-t55-zImage"
 cp arch/arm/boot/dts/nxp/imx/imx6dl-wing-t55.dtb "${OUT_DIR}/imx6dl-wing-t55.dtb"
+python3 "${ROOT_DIR}/tools/wing_layout_guard.py" --product-dtb "${OUT_DIR}/imx6dl-wing-t55.dtb"
 cp "${BUILD_DIR}/initramfs.cpio.gz" "${OUT_DIR}/wing-t55-initramfs.cpio.gz"
 
 echo "[build] wingfw package"

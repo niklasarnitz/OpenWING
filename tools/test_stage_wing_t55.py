@@ -95,6 +95,14 @@ class T55StagingTest(unittest.TestCase):
         self.manifest["bitstream"]["format"] = "bit"
         self.assert_rejected("in raw Efinity passive SPI 1x format")
 
+    def test_staging_rejects_wrong_phones_lane(self):
+        self.manifest["channels"]["destinations"][-1]["lane"] = "U11"
+        self.assert_rejected("board contract says")
+
+    def test_staging_rejects_a_reassigned_latch(self):
+        self.manifest["registers"][-1]["bits"]["latch_m15"] = 4
+        self.assert_rejected("wing_ha")
+
     def test_rejects_the_retired_schema_1_manifest(self):
         self.manifest.update(schema_version=1, target="wing-compact-t55f484", abi_version=0x10000)
         self.assert_rejected("schema 2 / ABI 2")
@@ -197,7 +205,9 @@ class T55RouteContractTest(unittest.TestCase):
 
     def test_accepts_the_generated_image(self):
         header = self.generate()
-        self.assertIn("{0x0000180cu, 0x0000007fu}", header)
+        self.assertIn("{0x0000180cu, 0x000000ffu}", header)
+        self.assertIn("#define ADDA 0x00001838u", header)
+        self.assertIn("#define HA 0x0000183cu", header)
         self.assertIn('{"audio", 0x00001824u, 49152000u}', header)
         self.assertIn('{"ref", 0x00001828u, 25000000u}', header)
         self.assertIn('{"rmii", 0x0000182cu, 50000000u}', header)
@@ -259,7 +269,7 @@ class T55RouteContractTest(unittest.TestCase):
             self.generate()
 
     def test_rejects_the_pre_counter_capabilities(self):
-        for flags in (0x0F, 0x3F):  # Before the clock counters; before MDIO.
+        for flags in (0x0F, 0x3F, 0x7F):
             self.manifest["feature_flags"] = flags
             with self.assertRaisesRegex(ValueError, "incompatible T55 identity"):
                 self.generate()

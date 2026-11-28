@@ -96,7 +96,7 @@ for i in 1 2 3 4 5; do
     sleep 1
 done
 
-# Opt-in only: reading the factory MAC remuxes the NOR pads through /dev/mem.
+# Opt-in only: use a supplied config dump; product G1 is not available to NOR.
 # Enable with wing.apply_mac=1 on the kernel command line or /etc/wing-apply-mac.
 if grep -qw 'wing.apply_mac=1' /proc/cmdline || [ -f /etc/wing-apply-mac ]; then
     /usr/bin/wing-sysconfig --apply-mac || true

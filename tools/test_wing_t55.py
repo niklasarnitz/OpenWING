@@ -51,6 +51,7 @@ def main():
     assert "match the device tree" in run("pads").stdout
     run("pads", FAULT="pad-cdone", error="pad mux differs")
     run("pads", FAULT="pad-gate", error="pad mux differs")
+    run("pads", FAULT="pad-ss3", error="pad mux differs")
     run(*boot1, error="no matching boot-local")
     run("clocks", READ_ONLY="1", error="no matching boot-local")
     run("load", "--bench-muted", error="clocks-verified")
@@ -64,6 +65,43 @@ def main():
     assert loaded.stdout.index("full FPGA from byte zero") < loaded.stdout.index("16-byte 0xFF trailer"), loaded
     expect_mask(0)
     pristine = receipt.read_bytes()
+
+    unity = "fffff7dfbdffdf7bdf" * 3
+    ready = 0x6001040
+    live = dict(PRELOADED="1", PRIOR_ADDA=str(ready | 0x100), PRIOR_HA="24")
+    def trace(result):
+        return [s for s in result.stdout.splitlines() if s.startswith(("SS3 ", "HA ", "ADDA "))]
+
+    codecs = (["SS3 1b 9e018b"] * 27 + ["HA 1a"] + ["SS3 1a " + frame for frame in
+              ("9808c0", "988210090000003040", "308281c0", "300800", "300280", "40ad", "4186", "4400")])
+    shift = ["HA 14", "SS3 14 " + unity, "HA 18"]
+    assert trace(run("adda-init", PRELOADED="1")) == (["ADDA 0", "ADDA 1040", "ADDA 6001040"] + shift +
+                ["HA 1b"] + codecs + ["HA 18"] + shift)
+    patterned = bytes(range(27)).hex()
+    assert trace(run("ha-write", patterned.upper(), **live)) == ["ADDA 6001040", "HA 14", "SS3 14 " + patterned,
+                                                                "HA 18", "ADDA 6001140"]
+    assert trace(run("ha-write", patterned, **{**live, "PRIOR_ADDA": str(ready)})) == [
+        "ADDA 6001040", "HA 14", "SS3 14 " + patterned, "HA 18"]
+    assert trace(run("adda-mute", "on", **live)) == ["ADDA 6001040"]
+    assert trace(run("adda-mute", "off", PRIOR_ADDA=str(ready), PRIOR_HA="24", PRELOADED="1"))[-1] == "ADDA 6001140"
+    for bad in ("0" * 53, "11" * 28, "0x" + patterned[2:], "+1" + patterned[2:]):
+        run("ha-write", bad, error="usage")
+    expect_mask(0)
+    for args, env, error in ((["adda-mute", "off"], {}, "adda-init required"),
+                             (["adda-init"], {"FAULT": "wrong-build"}, "identity mismatch"),
+                             (["adda-init"], {"FAULT": "no-bclk"}, "fabric clocks outside"),
+                             (["adda-init"], {"SHORT_FRAME": "3"}, "failed SS3"),
+                             (["adda-init"], {"SHORT_FRAME": "37"}, "failed SS3"),
+                             (["ha-write", patterned], {**live, "FAULT": "ss3-error"}, "failed SS3")):
+        result = trace(run(*args, error=error, **{"PRELOADED": "1", **env}))
+        assert not receipt.exists() and "ADDA 6001140" not in result
+        if "identity mismatch" in error:
+            assert not result
+        else:
+            assert result[-2:] == ["ADDA 1000", "HA 0"]
+        run("adda-init", PRELOADED="1", error="no matching boot-local")
+        receipt.write_bytes(pristine)
+        receipt.chmod(0o600)
 
     # Read-only clock check keeps the receipt and touches nothing but reads.
     clocks = run("clocks", READ_ONLY="1", PRELOADED="1")

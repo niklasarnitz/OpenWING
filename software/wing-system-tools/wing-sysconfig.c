@@ -238,6 +238,7 @@ static size_t parse_config_stream(const char *buf, size_t len, wing_config_store
 /* Direct Hardware SPI Flash Access (i.MX6 ECSPI1 Pins via Bit-Bang GPIO)    */
 /* ========================================================================= */
 
+#ifndef WING_T55_LOCAL_IO /* G1 belongs exclusively to ECSPI2 chip-select 2. */
 static inline void writel(uint8_t *base, uint32_t off, uint32_t val) {
     *(volatile uint32_t *)(base + off) = val;
 }
@@ -403,6 +404,7 @@ static bool read_spi_flash_config(wing_config_store_t *store) {
 
     return valid_flash && (store->count > 0);
 }
+#endif
 
 /* Scans a binary file/block device looking for config sequences */
 static bool load_config_from_file(const char *path, wing_config_store_t *store) {
@@ -452,10 +454,12 @@ static bool load_config_from_file(const char *path, wing_config_store_t *store) 
 
 /* Automatically search for config store in default locations */
 static bool auto_discover_config(wing_config_store_t *store) {
+#ifndef WING_T55_LOCAL_IO
     /* Step 1: Direct SPI Hardware Read (Stock Behringer Factory Config Location) */
     if (read_spi_flash_config(store)) {
         return true;
     }
+#endif
 
     /* Step 2: MTD / eMMC Storage Fallback */
     for (int i = 0; default_scan_paths[i] != NULL; i++) {

@@ -10,8 +10,8 @@ import subprocess
 from pathlib import Path
 
 from stage_wing_dsp import DSP_BOARD_PROFILE, DSP_BOARD_PROFILE_SHA256, digest, provenance_field, stage as stage_dsp
+from wing_spibone_header import FPGA_IMAGE, check_contract
 
-FPGA_IMAGE = "wing-fpga.hex.bin"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 CSR_FILES = ("csr.csv", "csr.json", "software/include/generated/csr.h")
@@ -122,6 +122,7 @@ def stage_spibone(fpga, manifest, source, output):
             raise ValueError(f"generated CSR SHA-256 mismatch: {name}")
     if digest(fpga / DSP_BOARD_PROFILE) != profile:
         raise ValueError("FPGA and DSP board profiles do not match")
+    check_contract(output)
     stage_driver(manifest, source, output)
 
 

@@ -16,7 +16,9 @@
 #include <unistd.h>
 #include "spibone_uapi.h"
 
-enum { NONE, SS0, SS1, GPIO2, GPIO4, GPIO6, CDONE, CRESET, GATE, MEM };
+enum { NONE, SS0, SS1, SS3, GPIO2, GPIO4, GPIO6, CDONE, CRESET, GATE, MEM };
+static unsigned adda, ha, ss3_frames;
+static bool full_shift;
 static int kinds[1024];
 static bool released, no_cs, trailer;
 static unsigned offset, image_size;
@@ -67,6 +69,7 @@ int __real_open(const char *, int, ...);
 int __wrap_open(const char *path, int flags, ...) {
     int kind = NONE;
     if (!strcmp(path, "/dev/spidev1.0")) kind = SS0;
+    else if (!strcmp(path, "/dev/spidev1.2")) kind = SS3;
     else if (!strcmp(path, "/dev/spibone0")) kind = SS1;
     else if (!strcmp(path, "/dev/gpiochip50")) kind = GPIO2;
     else if (!strcmp(path, "/dev/gpiochip51")) kind = GPIO4;
@@ -100,6 +103,8 @@ static void fill_iomuxc(void) {
     }
     iomuxc[0xfc / 4] = 0x15;
     iomuxc[0x410 / 4] = 0x1b008;
+    iomuxc[0x168 / 4] = fault("pad-ss3") ? 0 : 5;
+    iomuxc[0x538 / 4] = 0x1b0b0;
     if (fault("pad-cdone")) iomuxc[0xfc / 4] = 0x05; /* SION lost: CDONE reads the output latch */
     if (fault("pad-miso")) iomuxc[0x7f8 / 4] = 0;
     if (fault("pad-gate")) iomuxc[0x068 / 4] = 0;
@@ -199,8 +204,19 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
             started = true;
             reset_reg = env("PRIOR_RESET", 15);
             io_bits = env("PRIOR_IO", 0);
+            adda = env("PRIOR_ADDA", 0);
+            ha = env("PRIOR_HA", 0);
         }
-        if (op == SPIBONE_IOC_POKE && reg->addr == 0x1820) {
+        if (op == SPIBONE_IOC_POKE && reg->addr == 0x1838) {
+            adda = reg->val;
+            printf("ADDA %x\n", adda);
+        } else if (op == SPIBONE_IOC_POKE && reg->addr == 0x183c) {
+            assert(!(adda & 0x100));
+            if (!(ha & 8) && (reg->val & 8)) assert(full_shift);
+            ha = reg->val;
+            full_shift = false;
+            printf("HA %x\n", ha);
+        } else if (op == SPIBONE_IOC_POKE && reg->addr == 0x1820) {
             /* Clear at once, then one release per write in stock order with 20 ms gaps. */
             unsigned added = reg->val & ~io_bits;
             assert(reg->val <= 7 && reset_reg == 15 && !(added & (added - 1)));
@@ -247,7 +263,7 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
             case 0x1800: reg->val = 0x57494e47; break;
             case 0x1804: reg->val = 0x20000; break;
             case 0x1808: reg->val = strtoul(getenv("TEST_BUILD_ID"), NULL, 10) ^ fault("wrong-build"); break;
-            case 0x180c: reg->val = fault("old-caps") ? 0x3f : 0x7f; break;
+            case 0x180c: reg->val = fault("old-caps") ? 0x7f : 0xff; break;
             case 0x1810: reg->val = !fault("not-ready"); break;
             case 0x1814: reg->val = pulse_low && !held && fault("bad-reset-readback") ? 15 : reset_reg; break;
             case 0x1818: reg->val = 0; break;
@@ -258,23 +274,34 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
             case 0x182c: reg->val = counter(50000000, fault("slow-rmii") ? -800 : 0); break;
             case 0x1830: reg->val = fault("no-bclk") ? 7 : counter(24576000, 0); break;
             case 0x1834: reg->val = mdio_bits; break;
+            case 0x1838: reg->val = adda; break;
+            case 0x183c: reg->val = ha; break;
             default: assert(!"unexpected WING CSR");
             }
         }
     } else if (op == SPI_IOC_WR_MODE32) {
         uint32_t mode = *(uint32_t *)arg;
-        assert(kind == SS0 || kind == SS1);
-        assert(kind == SS0);
+        assert(kind == SS0 || kind == SS3);
         assert(mode == SPI_MODE_0 || (kind == SS0 && mode == SPI_NO_CS));
         if (kind == SS0) no_cs = mode == SPI_NO_CS;
     } else if (op == SPI_IOC_WR_BITS_PER_WORD) {
-        assert((kind == SS0 || kind == SS1) && *(uint8_t *)arg == 8);
+        assert((kind == SS0 || kind == SS3) && *(uint8_t *)arg == 8);
     } else if (op == SPI_IOC_WR_MAX_SPEED_HZ) {
-        assert((kind == SS0 || kind == SS1) && *(uint32_t *)arg == 2000000);
+        assert((kind == SS0 || kind == SS3) && *(uint32_t *)arg == (kind == SS3 ? 1875000u : 2000000u));
     } else if (op == SPI_IOC_MESSAGE(1)) {
         struct spi_ioc_transfer *x = arg;
         const uint8_t *tx = (const uint8_t *)(uintptr_t)x->tx_buf;
         uint8_t *rx = (uint8_t *)(uintptr_t)x->rx_buf;
+        if (kind == SS3) {
+            assert(adda == 0x6001040 && !rx && !x->cs_change && x->bits_per_word == 8 && x->speed_hz == 1875000);
+            printf("SS3 %02x ", ha);
+            for (unsigned i = 0; i < x->len; i++) printf("%02x", tx[i]);
+            puts("");
+            if (++ss3_frames == env("SHORT_FRAME", 0)) return x->len - 1;
+            if (fault("ss3-error")) return -1;
+            full_shift = ha == 0x14 && x->len == 27;
+            return x->len;
+        }
         assert(kind == SS0 && x->bits_per_word == 8 && !x->cs_change);
         assert(x->speed_hz == (rx ? 10000 : 2000000));
         if (kind == SS0 && no_cs && image_size && offset == image_size) {

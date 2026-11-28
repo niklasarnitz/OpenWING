@@ -89,6 +89,10 @@
 #define CSR_WING_DSP_BCLK_COUNT_SIZE 1
 #define CSR_WING_MDIO_ADDR (CSR_BASE + 0x1834L)
 #define CSR_WING_MDIO_SIZE 1
+#define CSR_WING_ADDA_ADDR (CSR_BASE + 0x1838L)
+#define CSR_WING_ADDA_SIZE 1
+#define CSR_WING_HA_ADDR (CSR_BASE + 0x183cL)
+#define CSR_WING_HA_SIZE 1
 
 /* WING Fields */
 
@@ -190,6 +194,18 @@ static inline uint32_t wing_mdio_read(void) {
 }
 static inline void wing_mdio_write(uint32_t v) {
 	csr_write_simple(v, (CSR_BASE + 0x1834L));
+}
+static inline uint32_t wing_adda_read(void) {
+	return csr_read_simple((CSR_BASE + 0x1838L));
+}
+static inline void wing_adda_write(uint32_t v) {
+	csr_write_simple(v, (CSR_BASE + 0x1838L));
+}
+static inline uint32_t wing_ha_read(void) {
+	return csr_read_simple((CSR_BASE + 0x183cL));
+}
+static inline void wing_ha_write(uint32_t v) {
+	csr_write_simple(v, (CSR_BASE + 0x183cL));
 }
 #endif /* LITEX_CSR_ACCESS_FUNCTIONS */
 

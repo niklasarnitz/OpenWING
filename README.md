@@ -97,7 +97,7 @@ WING_T55_GPU_ROOT=…  OPENAUDIOFPGA_DIR=…  ./compile.sh
 ```
 
 - `WING_T55_FPGA_DIR`: the bound OpenAudioFPGA WING image (schema 2,
-  ABI 0x20000, capabilities 0x7f): `wing-fpga.hex.bin`, `manifest.json`, the
+  ABI 0x20000, capabilities 0xff): `wing-fpga.hex.bin`, `manifest.json`, the
   three generated CSR files and `dsp_board_profile.json`.
 - `OPENAUDIOFPGA_DIR`: the clean OpenAudioFPGA checkout at the manifest's
   `source_commit`. The SPIBone kernel driver is copied from that commit.
@@ -129,7 +129,9 @@ the FPGA manifest with the checked-in board contract
 (`configs/t55-route-contract.json`): every route endpoint as an exact
 (ID, label, lane/slot/DAI or AES50 channel) tuple including DSP3's 32 slots
 (sources 205–236, destinations 204–235), the register layout, identity,
-clock counters and the MDIO register. Sources are 1-based (0 = OFF),
+clock counters, MDIO and local ADDA/headamp CSRs. LOCAL IN 1–24 are sources
+469–492; LOCAL OUT 1–8 and AUX OUT 7/8 (both phones sockets) are destinations
+468–477. The contract pins each local channel, pad and slot. Sources are 1-based (0 = OFF),
 destinations 0-based; AES50 B sources are 373–420, destinations 372–419.
 `tools/stage_wing_dsp.py DSP_BUILD NEW_DIR` stages the loaders alone; the
 four loader hashes are pinned in the script.
@@ -149,9 +151,9 @@ The embedded U-Boot boots the FIT from RAM and never writes storage. Use
 only a boot path you have verified; the rollback is the rewrapped stock
 `.wingfw` above. Consoles: `ttymxc1` (115200) and USB-B CDC ACM
 (`ttyGS0`). PID 1 starts both gettys before any panel MMIO, then panel init,
-the PNLC touch bridge and the UI. The factory MAC is applied only with
-`wing.apply_mac=1` or `/etc/wing-apply-mac`, because reading it remuxes the
-NOR pads (wing-sysconfig restores them afterwards).
+the PNLC touch bridge and the UI. To apply a MAC from a supplied config dump,
+use `wing.apply_mac=1` or `/etc/wing-apply-mac`. The product disables ECSPI1
+and compiles out raw NOR access: flash /HOLD shares the headamp select.
 
 ## 5. Passive diagnostics
 
@@ -162,8 +164,8 @@ Linux enumeration without SPI children or FPGA probe.
 
 The OpenAudioFPGA `platforms/wing_trion/fabric_id` bench image checks the
 five identity words and measures E3 (49.152 MHz, the audio clock) and R2
-(25 MHz, the PLL reference) from the fabric clock counters. It shares `configs/imx6dl-wing-t55.dtsi` with this
-image. Do not continue without its pass result.
+(25 MHz, the PLL reference) from the fabric clock counters. It uses only two
+selects, never the product's headamp select. Do not continue without its pass result.
 
 ## 7. DSP identity (product image, as root)
 
@@ -200,6 +202,18 @@ autonegotiation off) to PHY address 0 twice over MDC/MDIO (AA10/AB10); if it
 reads 1 it writes nothing, as stock. As in stock, ECSPI2 CS1 is J2 (GPIO2_26,
 register select) and CS0 is V6 (GPIO2_27, DSP passthrough).
 
+Local analog bring-up is manual. `/usr/bin/wing-t55 adda-init` holds mute,
+starts Compact FS, checks the fabric clocks, programs the converters, and
+latches a complete nominal 0 dB / phantom-off image for all 24 inputs.
+**Initialization leaves the board muted.** Only after checking routing and
+safe output levels, use `wing-t55 adda-mute off`; `adda-mute on` mutes again.
+`wing-t55 ha-write <54 hex digits>` replaces the entire 27-byte image in
+wire order. It preserves mute, restoring a previously unmuted board only on
+success. Stock SS3 (G1) is Linux CS2, `/dev/spidev1.2`, mode 0, ≤1.875 MHz.
+A short/failed shift never triggers a latch; reload before retry. On entry
+with latch low, init shifts a known full image before the first codec select
+(which also raises the latch). These checks do not measure analog behavior.
+
 `wing-t55` and OMC coordinate through `/run/wing-t55.lock` and the root-only
 receipt `/run/omc-wing-fpga.json`, which binds manifest, bitstream, build ID
 and SS1 endpoint. `dsp_runtime_mask` gains bit `n − 1` only after DSP `n`
@@ -207,7 +221,7 @@ qualified. A failed mutating step leaves no receipt; reload the fabric.
 
 OMC `combined` accepts this FPGA ABI since 42b5409: runtime masks up to
 `0x0f` (DSP3 included), the required capability bits rather than one exact
-mask (the image reports `0x7f`), `wing_dsp_reset_release` reading `0x0f`
+mask (the image reports `0xff`), `wing_dsp_reset_release` reading `0x0f`
 before any WDSP command, and only board profile `1849b434…`. OMC `wing`
 predates it and rejects this image.
 

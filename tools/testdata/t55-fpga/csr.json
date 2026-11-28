@@ -104,6 +104,16 @@
             "addr": 6196,
             "size": 1,
             "type": "rw"
+        },
+        "wing_adda": {
+            "addr": 6200,
+            "size": 1,
+            "type": "rw"
+        },
+        "wing_ha": {
+            "addr": 6204,
+            "size": 1,
+            "type": "rw"
         }
     },
     "constants": {

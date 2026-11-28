@@ -8,16 +8,18 @@ from collections import Counter
 from pathlib import Path
 
 from stage_wing_dsp import DSP_BOARD_PROFILE, DSP_IMAGES, digest
-from stage_wing_t55 import FPGA_IMAGE
 
 
 CONTRACT = Path(__file__).resolve().parent.parent / "configs" / "t55-route-contract.json"
+FPGA_IMAGE = "wing-fpga.hex.bin"
 
 
 def endpoint(entry):
     """The contract tuple of one manifest route endpoint."""
     if "dsp" in entry:
         return [entry["id"], f"DSP{entry['dsp']}", entry["lane"], entry["slot"], entry["slot_id"], entry["dai"]]
+    if "local" in entry:
+        return [entry["id"], entry["local"], entry["channel"], entry["lane"], entry["slot"]]
     return [entry["id"], f"AES50{entry['aes50']}", entry["channel"]]
 
 
@@ -39,7 +41,7 @@ def check_routes(manifest, profile, contract):
             raise ValueError(f"T55 routing has {len(actual)} {direction}, board contract has {len(contract[direction])}")
 
 
-def generate(bundle, contract_path=CONTRACT):
+def check_contract(bundle, contract_path=CONTRACT):
     manifest = json.loads((bundle / "manifest.json").read_text())
     if manifest.get("benchmark_only") is not False or manifest["num_aes50_ports"] != 1 or any(
         {entry["aes50"] for entry in manifest["channels"][direction] if "aes50" in entry} != {"B"}
@@ -105,6 +107,10 @@ def generate(bundle, contract_path=CONTRACT):
 
     io = control("wing_io_enable", 0x1820, 7, {"phy_ab_reset_w9": 0, "sync_b": 1, "phy_reset_l5": 2})
     mdio = control("wing_mdio", 0x1834, 3, {"mdc_aa10": 0, "mdio_ab10": 1})
+    adda = control("wing_adda", 0x1838, 0x6041140, {"fsync_enable": 6, "muteoff_u14": 8, "compact_lanes": 12,
+                    "adda_hold": 18, "da_reset_g14": 25, "ad_reset_d14": 26})
+    ha = control("wing_ha", 0x183c, 31, {"select_k15": 0, "select_r12": 1, "ss3_gate": 2,
+                 "latch_m15": 3, "l15_low": 4})
     audio = manifest["audio"]
     nominal = {"audio": fabric_hz, "ref": 25_000_000, "rmii": 50_000_000, "dsp_bclk": audio["bclk_hz"]}
     counters = []
@@ -118,7 +124,7 @@ def generate(bundle, contract_path=CONTRACT):
             raise ValueError(f"unexpected T55 register: {key}")
         counters.append((label, offset, hz))
 
-    identity = (0x57494E47, 0x20000, manifest["build_id"], 0x7F)
+    identity = (0x57494E47, 0x20000, manifest["build_id"], 0xFF)
     if (tuple(reg["value"] for reg in regs[:4]) != identity or
         (manifest["magic"], manifest["abi_version"], manifest["feature_flags"]) != (identity[0], identity[1], identity[3]) or
         regs[4]["bits"]["ready"] != 0 or
@@ -127,6 +133,11 @@ def generate(bundle, contract_path=CONTRACT):
     if any((bundle / name).stat().st_size >= 65536 for name in DSP_IMAGES):
         raise ValueError("DSP loader plus target byte must fit one 65536-byte SPI message")
 
+    return manifest, regs, io, mdio, adda, ha, counters
+
+
+def generate(bundle, contract_path=CONTRACT):
+    manifest, regs, io, mdio, adda, ha, counters = check_contract(bundle, contract_path)
     lines = [f"#define FABRIC_BUILD_ID 0x{manifest['build_id']:08x}u",
              f"#define FABRIC_READY (1u << {regs[4]['bits']['ready']})"]
     for name, reg in zip(("FABRIC_STATUS", "RESET_RELEASE", "AUDIO_ENABLE", "AUDIO_VALID"), regs[4:]):
@@ -138,6 +149,9 @@ def generate(bundle, contract_path=CONTRACT):
     lines.append(f"#define IO_ENABLE_MASK 0x{io['write_mask']:x}u")
     lines.extend(f"#define IO_{name.upper()} (1u << {bit})" for name, bit in io["bits"].items())
     lines.append(f"#define MDIO 0x{mdio['offset']:08x}u")
+    for prefix, reg in (("ADDA", adda), ("HA", ha)):
+        lines.append(f"#define {prefix} 0x{reg['offset']:08x}u")
+        lines.extend(f"#define {prefix}_{name.upper()} (1u << {bit})" for name, bit in reg["bits"].items())
     lines.extend(f"#define {name.split('_')[0].upper()}_BIT (1u << {bit})" for name, bit in mdio["bits"].items())
     lines.append("static const struct counter counters[] = {")
     lines.extend(f'    {{"{label}", 0x{offset:08x}u, {hz}u}},' for label, offset, hz in counters)

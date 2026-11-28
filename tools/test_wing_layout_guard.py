@@ -1,10 +1,11 @@
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from wing_layout_guard import check_dtb, check_uboot_config
+from wing_layout_guard import check_dtb, check_product_dtb, check_uboot_config
 
 DEFCONFIG = Path(__file__).resolve().parent.parent / "configs" / "uboot" / "mx6d_linux_defconfig"
 DTS = """/dts-v1/;
@@ -23,6 +24,19 @@ class LayoutGuardTest(unittest.TestCase):
 
     def test_shipped_uboot_has_no_storage_commands(self):
         check_uboot_config(DEFCONFIG)
+
+    @unittest.skipUnless(os.environ.get("WING_PRODUCT_DTB"), "needs compiled product DTB")
+    def test_compiled_product_local_io(self):
+        original = Path(os.environ["WING_PRODUCT_DTB"])
+        check_product_dtb(original)
+        spi = "/soc/bus@2000000/spba-bus@2000000/spi@200c000"
+        for node, prop, value in ((spi, "cs-gpios", ["0"]), (spi + "/headamp@2", "spi-no-cs", []),
+                                  (spi + "/headamp@2", "spi-max-frequency", ["2000000"])):
+            bad = self.root / "modified.dtb"
+            shutil.copyfile(original, bad)
+            subprocess.run(["fdtput", "-t", "u", bad, node, prop, *value], check=True)
+            with self.assertRaisesRegex(ValueError, "product SS3"):
+                check_product_dtb(bad)
 
     def test_rejects_uboot_that_can_export_or_write_the_emmc(self):
         for option in ("CMD_MMC", "CMD_USB_MASS_STORAGE", "CMD_GPT", "CMD_SF", "CMD_SAVEENV"):
