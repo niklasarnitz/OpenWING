@@ -197,9 +197,14 @@ class T55RouteContractTest(unittest.TestCase):
 
     def test_accepts_the_generated_image(self):
         header = self.generate()
-        self.assertIn("{0x0000180cu, 0x0000003fu}", header)
+        self.assertIn("{0x0000180cu, 0x0000007fu}", header)
         self.assertIn('{"audio", 0x00001824u, 49152000u}', header)
+        self.assertIn('{"ref", 0x00001828u, 25000000u}', header)
+        self.assertIn('{"rmii", 0x0000182cu, 50000000u}', header)
         self.assertIn("#define IO_ENABLE 0x00001820u", header)
+        self.assertIn("#define IO_PHY_RESET_L5 (1u << 2)", header)
+        self.assertIn("#define MDIO 0x00001834u", header)
+        self.assertIn("#define MDC_BIT (1u << 0)", header)
 
     def test_contract_pins_first_and_last_pairs(self):
         sources, destinations = self.contract["sources"], self.contract["destinations"]
@@ -211,8 +216,10 @@ class T55RouteContractTest(unittest.TestCase):
         self.assertEqual([row[2] for row in b_sources], list(range(1, 49)))
         self.assertEqual((b_sources[0], b_sources[-1]), ([373, "AES50B", 1], [420, "AES50B", 48]))
         self.assertEqual((b_destinations[0], b_destinations[-1]), ([372, "AES50B", 1], [419, "AES50B", 48]))
-        self.assertEqual(self.contract["unavailable_dsp"], [3])
-        self.assertFalse([row for row in sources + destinations if row[1] == "DSP3"])
+        self.assertEqual(self.contract["unavailable_dsp"], [])
+        for rows, first in ((sources, 205), (destinations, 204)):
+            dsp3 = [row for row in rows if row[1] == "DSP3"]
+            self.assertEqual([row[0] for row in dsp3], list(range(first, first + 32)))
 
     def test_rejects_swapped_aes50_b1_b2_sources(self):
         first, second = self.entry("sources", 373), self.entry("sources", 374)
@@ -235,9 +242,15 @@ class T55RouteContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "AES50 port B|board contract has"):
             self.generate()
 
-    def test_rejects_dsp3_routes_or_a_missing_unavailable_marker(self):
-        del self.manifest["unavailable_dsp"]
+    def test_rejects_a_manifest_that_still_withholds_dsp3(self):
+        self.manifest["unavailable_dsp"] = [{"dsp": 3, "reason": "no qualified reset control"}]
         with self.assertRaisesRegex(ValueError, "unavailable for live routing"):
+            self.generate()
+        self.manifest["unavailable_dsp"] = []
+        for direction in ("sources", "destinations"):
+            self.manifest["channels"][direction] = [
+                entry for entry in self.manifest["channels"][direction] if entry.get("dsp") != 3]
+        with self.assertRaisesRegex(ValueError, "exceed or omit the pinned SHARC profile slots"):
             self.generate()
 
     def test_rejects_an_aes50_manifest_for_physical_port_a(self):
@@ -246,8 +259,26 @@ class T55RouteContractTest(unittest.TestCase):
             self.generate()
 
     def test_rejects_the_pre_counter_capabilities(self):
-        self.manifest["feature_flags"] = 0x0F
-        with self.assertRaisesRegex(ValueError, "incompatible T55 identity"):
+        for flags in (0x0F, 0x3F):  # Before the clock counters; before MDIO.
+            self.manifest["feature_flags"] = flags
+            with self.assertRaisesRegex(ValueError, "incompatible T55 identity"):
+                self.generate()
+
+    def test_rejects_dsp_resets_held_at_power_up(self):
+        (reg,) = (reg for reg in self.manifest["registers"] if reg["name"] == "wing_dsp_reset_release")
+        reg["reset"] = 0
+        with self.assertRaisesRegex(ValueError, "DSP reset controls"):
+            self.generate()
+
+    def test_rejects_an_mdio_register_that_resets_high(self):
+        (reg,) = (reg for reg in self.manifest["registers"] if reg["name"] == "wing_mdio")
+        reg["reset"] = 1
+        with self.assertRaisesRegex(ValueError, "wing_mdio"):
+            self.generate()
+
+    def test_rejects_the_m3_rmii_clock_architecture(self):
+        del self.manifest["reference_clock_hz"]
+        with self.assertRaisesRegex(ValueError, "25 MHz R2"):
             self.generate()
 
     def test_rejects_an_io_enable_that_resets_driven(self):

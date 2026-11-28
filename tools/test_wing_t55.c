@@ -19,11 +19,26 @@
 enum { NONE, SS0, SS1, GPIO2, GPIO4, CDONE, CRESET, MEM };
 static int kinds[1024];
 static bool released, no_cs, trailer;
-static unsigned offset, image_size, reset_bits;
+static unsigned offset, image_size;
 static FILE *reference;
 static bool offline_set, enabled;
 static unsigned booted_core, io_bits;
+/* DSP reset CSR: 0xf (all released) at rest; one pulse per process. */
+static unsigned reset_reg = 15, pulsed_core;
+static bool pulse_low, held;
+static double pulse_at, l5_at = -1, w9_at = -1;
 static uint32_t iomuxc[0x1000 / 4];
+
+static double now(void) {
+    struct timespec t;
+    assert(!clock_gettime(CLOCK_MONOTONIC, &t));
+    return t.tv_sec + t.tv_nsec * 1e-9;
+}
+
+static unsigned env(const char *name, unsigned fallback) {
+    const char *value = getenv(name);
+    return value ? strtoul(value, NULL, 10) : fallback;
+}
 
 static bool fault(const char *name) {
     const char *value = getenv("FAULT");
@@ -171,36 +186,58 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
     } else if (op == SPIBONE_IOC_PEEK || op == SPIBONE_IOC_POKE) {
         assert(kind == SS1 && (enabled || getenv("PRELOADED")));
         struct spibone_wb_xfer *reg = arg;
-        const char *prior = getenv("PRIOR_RESET");
-        unsigned previous = prior ? strtoul(prior, NULL, 10) : 0;
+        static bool started;
+        if (!started) {
+            started = true;
+            reset_reg = env("PRIOR_RESET", 15);
+            io_bits = env("PRIOR_IO", 0);
+        }
         if (op == SPIBONE_IOC_POKE && reg->addr == 0x1820) {
-            assert(reg->val <= 3 && !reset_bits);
+            /* Clear at once, then one release per write in stock order with 20 ms gaps. */
+            unsigned added = reg->val & ~io_bits;
+            assert(reg->val <= 7 && reset_reg == 15 && !(added & (added - 1)));
+            assert(!(reg->val & 1) || (reg->val & 4));
+            if (added == 4) l5_at = now();
+            if (added == 1) {
+                assert(l5_at >= 0 && now() - l5_at >= 0.020);
+                w9_at = now();
+            }
+            if (added == 2 && (reg->val & 1)) assert(w9_at < 0 || now() - w9_at >= 0.020);
             io_bits = reg->val;
             printf("IO enable %u\n", io_bits);
-        } else if (op == SPIBONE_IOC_POKE && reset_bits && reg->val == previous) {
-            assert(reg->addr == 0x1814);
-            puts("DSP reset re-asserted");
-            reset_bits = 0;
         } else if (op == SPIBONE_IOC_POKE) {
-            assert(reg->addr == 0x1814 && !reset_bits && !(reg->val & ~11u));
-            assert((reg->val & previous) == previous);
-            unsigned delta = reg->val ^ previous;
-            assert(delta == 1 || delta == 2 || delta == 8);
-            reset_bits = reg->val;
+            assert(reg->addr == 0x1814);
+            unsigned low = 15 ^ reg->val;
+            if (pulsed_core && low == 1u << (pulsed_core - 1)) {
+                assert(!held);
+                puts("DSP reset re-asserted");
+                held = true;
+            } else if (low) {
+                assert(reset_reg == 15 && !pulsed_core && (low == 1 || low == 2 || low == 4 || low == 8));
+                pulsed_core = __builtin_ctz(low) + 1;
+                pulse_low = true;
+                pulse_at = now();
+            } else {
+                assert(pulse_low && !held && now() - pulse_at >= 0.002);
+                pulse_low = false;
+                pulse_at = now();
+                printf("DSP%u reset pulsed\n", pulsed_core);
+            }
+            reset_reg = reg->val;
         } else {
             switch (reg->addr) {
             case 0x1800: reg->val = 0x57494e47; break;
             case 0x1804: reg->val = 0x20000; break;
             case 0x1808: reg->val = strtoul(getenv("TEST_BUILD_ID"), NULL, 10) ^ fault("wrong-build"); break;
-            case 0x180c: reg->val = fault("old-caps") ? 15 : 0x3f; break;
+            case 0x180c: reg->val = fault("old-caps") ? 0x3f : 0x7f; break;
             case 0x1810: reg->val = !fault("not-ready"); break;
-            case 0x1814: reg->val = reset_bits && !fault("bad-reset-readback") ? reset_bits : previous; break;
+            case 0x1814: reg->val = pulse_low && !held && fault("bad-reset-readback") ? 15 : reset_reg; break;
             case 0x1818: reg->val = 0; break;
             case 0x181c: reg->val = fault("audio-active"); break;
             case 0x1820: reg->val = io_bits; break;
             case 0x1824: reg->val = counter(49152000, 0); break;
-            case 0x1828: reg->val = counter(50000000, fault("slow-rmii") ? -800 : 0); break;
-            case 0x182c: reg->val = counter(12288000, 0); break;
+            case 0x1828: reg->val = counter(25000000, fault("slow-r2") ? 900 : 0); break;
+            case 0x182c: reg->val = counter(50000000, fault("slow-rmii") ? -800 : 0); break;
             case 0x1830: reg->val = fault("no-bclk") ? 7 : counter(24576000, 0); break;
             default: assert(!"unexpected WING CSR");
             }
@@ -252,9 +289,9 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
             if (fault("bad-crc")) reply[23] ^= 1;
             if (fault("short-reply")) return x->len - 1;
         } else {
-            assert(kind == SS0 && !rx && (tx[0] == 1 || tx[0] == 2 || tx[0] == 4));
-            assert(!booted_core);
-            assert(reset_bits & (1u << (tx[0] - 1)));
+            assert(kind == SS0 && !rx && tx[0] >= 1 && tx[0] <= 4);
+            assert(!booted_core && pulsed_core == tx[0] && !pulse_low && reset_reg == 15);
+            assert(now() - pulse_at >= 0.002); /* Stock: 2 ms from reset release to the transfer. */
             char filename[] = "/usr/share/wing-t55/dsp1.ldr";
             filename[sizeof filename - 6] = '0' + tx[0];
             FILE *ldr = __real_fopen(filename, "rb");

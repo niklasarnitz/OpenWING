@@ -27,7 +27,7 @@
 #define RECEIPT "omc-wing-fpga.json"
 #define SS0 "/dev/spidev1.0"
 #define SPI_HZ 2000000u
-#define RESET_MASK 0x0bu /* DSP1, 2, 4; never DSP3/A9. */
+#define RESET_MASK 0x0fu /* DSP1-4 on U12, B14, A9, A2; released (1) at rest, as stock idles them. */
 #include "spibone_uapi.h"
 #define SS1 "/dev/spibone0"
 _Static_assert(SPIBONE_IOC_WING_ENABLE == _IOW(0xB5, 8, uint32_t), "incompatible WING SPIBone enable ioctl");
@@ -41,7 +41,7 @@ struct counter { const char *name; uint32_t addr, nominal_hz; };
 #include "wing-t55-bundle.h"
 
 static int changing_ctrl = -1;
-/* Armed while a DSP is out of reset but not yet qualified. */
+/* Armed from a DSP's reset pulse until it is qualified; a failure holds it in reset. */
 static int reset_ctrl = -1;
 static uint32_t reset_restore;
 static void require(bool ok, const char *what) {
@@ -52,9 +52,9 @@ static void require(bool ok, const char *what) {
             int fd = reset_ctrl;
             reset_ctrl = -1;
             if (ioctl(fd, SPIBONE_IOC_POKE, &reg) || ioctl(fd, SPIBONE_IOC_PEEK, &reg) || reg.val != reset_restore)
-                fputs("wing-t55: could not put the DSP back into reset; power-cycle the console\n", stderr);
+                fputs("wing-t55: could not hold the DSP in reset; power-cycle the console\n", stderr);
             else
-                fputs("wing-t55: DSP put back into reset\n", stderr);
+                fputs("wing-t55: DSP held in reset; reload the FPGA before retrying\n", stderr);
         }
         uint32_t state = SPIBONE_STATE_OFFLINE;
         if (changing_ctrl >= 0 && ioctl(changing_ctrl, SPIBONE_IOC_SET_STATE, &state))
@@ -262,12 +262,12 @@ static void verify_identity(int ctrl, int done) {
     require((spibone(ctrl, false, FABRIC_STATUS, 0) & FABRIC_READY) && cdone(done), "FPGA fabric not ready");
 }
 
-static uint32_t check_safe(int ctrl) {
+/* Between operations every DSP reset is released, as the stock image idles them. */
+static void check_safe(int ctrl) {
     require(spibone(ctrl, false, AUDIO_ENABLE, 0) == 0 && spibone(ctrl, false, AUDIO_VALID, 0) == 0,
             "FS and VALID must both be off");
-    uint32_t reset = spibone(ctrl, false, RESET_RELEASE, 0);
-    require(!(reset & ~RESET_MASK), "unexpected DSP reset register");
-    return reset;
+    require(spibone(ctrl, false, RESET_RELEASE, 0) == RESET_MASK,
+            "DSP resets not all released (stock idle); reload the FPGA");
 }
 
 static void load_fpga(int ctrl, int done, const uint8_t *bytes) {
@@ -310,7 +310,7 @@ static void load_fpga(int ctrl, int done, const uint8_t *bytes) {
     require(cdone(done) && !ioctl(ctrl, SPIBONE_IOC_WING_ENABLE, &build_id),
             "CDONE/driver gate refused this FPGA image");
     verify_identity(ctrl, done);
-    require(check_safe(ctrl) == 0, "fresh FPGA must hold all controllable DSPs in reset");
+    check_safe(ctrl); /* Fresh FPGA: all four DSP resets released, as stock after configuration. */
 }
 
 static uint32_t crc32(const uint8_t *bytes, size_t length) {
@@ -362,15 +362,19 @@ static unsigned boot_dsp(int ctrl, int done, unsigned core, unsigned mask) {
             "spidev buffer too small for one continuous SS0 message");
     fclose(limit);
     int dsp = open_spi(SS0);
-    uint32_t reset = check_safe(ctrl), bit = 1u << (core - 1);
-    require(reset == mask, "live DSP reset state does not match the qualification mask");
-    require(!(reset & bit), "selected DSP is no longer in reset; do not retry without a fresh load");
-    require(cdone(done), "CDONE lost before DSP reset release");
-    reset_restore = reset;
+    uint32_t bit = 1u << (core - 1);
+    check_safe(ctrl);
+    require(!(mask & bit), "DSP already booted; reload the FPGA before booting it again");
+    require(cdone(done), "CDONE lost before the DSP reset pulse");
+    /* Stock boot: reset low for 2 ms, released, 2 ms, then the SPI-slave transfer. */
+    reset_restore = RESET_MASK & ~bit;
     reset_ctrl = ctrl;
-    spibone(ctrl, true, RESET_RELEASE, reset | bit);
-    require(spibone(ctrl, false, RESET_RELEASE, 0) == (reset | bit), "DSP reset release readback failed");
-    pause_ms(10); /* Provisional 21489 reset-to-first-clock interval; qualify at the bench. */
+    spibone(ctrl, true, RESET_RELEASE, RESET_MASK & ~bit);
+    require(spibone(ctrl, false, RESET_RELEASE, 0) == (RESET_MASK & ~bit), "DSP reset readback failed");
+    pause_ms(2);
+    spibone(ctrl, true, RESET_RELEASE, RESET_MASK);
+    require(spibone(ctrl, false, RESET_RELEASE, 0) == RESET_MASK, "DSP reset release readback failed");
+    pause_ms(2);
     require(cdone(done), "CDONE lost before DSP transfer");
     /* One SPI message, one transfer, no cs_change: SS0 encloses target and all LDR bytes. */
     require(transfer(dsp, frame, NULL, 1 + inputs[file].size, SPI_HZ), "short or failed DSP transfer; do not retry");
@@ -378,11 +382,27 @@ static unsigned boot_dsp(int ctrl, int done, unsigned core, unsigned mask) {
     pause_ms(10); /* Allow SPORT setup before the single WDSP identity request. */
     require(cdone(done) && qualify_dsp(dsp, core), "no matching armed WDSP v1 identity; reload before retrying");
     verify_identity(ctrl, done);
-    require(check_safe(ctrl) == (mask | bit), "unsafe state after WDSP identity");
+    check_safe(ctrl);
     reset_ctrl = -1;
     close(dsp);
     free(frame);
     return mask | bit;
+}
+
+/* Stock releases L5, waits 20 ms, releases W9 and waits 20 ms; the Port B
+ * sync pads follow. Clearing is immediate. main() never releases W9 without L5. */
+static void io_enable(int ctrl, uint32_t want) {
+    static const uint32_t order[] = {IO_PHY_RESET_L5, IO_PHY_AB_RESET_W9, IO_SYNC_B};
+    uint32_t now = spibone(ctrl, false, IO_ENABLE, 0) & want; /* First clear what is not wanted. */
+    spibone(ctrl, true, IO_ENABLE, now);
+    require(spibone(ctrl, false, IO_ENABLE, 0) == now, "IO enable readback failed");
+    for (size_t i = 0; i < sizeof order / sizeof order[0]; ++i) {
+        if (!(want & order[i]) || (now & order[i])) continue;
+        now |= order[i];
+        spibone(ctrl, true, IO_ENABLE, now);
+        require(spibone(ctrl, false, IO_ENABLE, 0) == now, "IO enable readback failed");
+        if (order[i] != IO_SYNC_B) pause_ms(20);
+    }
 }
 
 /* Expected IOMUXC state of the T55 link, from configs/imx6dl-wing-t55.dtsi
@@ -466,8 +486,8 @@ static const char usage[] =
     "usage: wing-t55 pads\n"
     "       wing-t55 load --bench-muted --clocks-verified\n"
     "       wing-t55 clocks\n"
-    "       wing-t55 io-enable {0|1|2|3}\n"
-    "       wing-t55 boot-dsp {1|2|4} --bench-muted";
+    "       wing-t55 io-enable {0-7}   (bit 0 W9, 1 Port B sync, 2 L5)\n"
+    "       wing-t55 boot-dsp {1|2|3|4} --bench-muted";
 
 int main(int argc, char **argv) {
     const char *command = argc >= 2 ? argv[1] : "";
@@ -479,7 +499,7 @@ int main(int argc, char **argv) {
     }
     if (load)
         require(argc == 4 && !strcmp(argv[2], "--bench-muted") && !strcmp(argv[3], "--clocks-verified"),
-                "load requires a bench without speakers and R2/M3 measured by the fabric-ID image"
+                "load requires a bench without speakers and E3/R2 measured by the fabric-ID image"
                 "; acknowledge with --bench-muted --clocks-verified");
     unsigned core = 0;
     if (argc == 4 && !strcmp(command, "boot-dsp") && !strcmp(argv[3], "--bench-muted") &&
@@ -487,8 +507,9 @@ int main(int argc, char **argv) {
     int io = -1;
     if (argc == 3 && !strcmp(command, "io-enable") && strlen(argv[2]) == 1 && argv[2][0] >= '0' &&
         (unsigned)(argv[2][0] - '0') <= IO_ENABLE_MASK) io = argv[2][0] - '0';
-    require(core != 3, "DSP3 blocked: no qualified reset, A9 must remain input");
     require(load || core || clocks || pads_only || io >= 0, usage);
+    require(io < 0 || !(io & IO_PHY_AB_RESET_W9) || (io & IO_PHY_RESET_L5),
+            "W9 is released only after L5 (stock order); request both");
     require(geteuid() == 0 && access("/etc/wing-t55", F_OK) == 0, "requires the T55 product image and root");
     if (pads_only) {
         require(check_pads(), "T55 pad mux differs from the device tree; do not load");
@@ -518,11 +539,10 @@ int main(int argc, char **argv) {
         verify_identity(ctrl, done);
         require(ok, "fabric clocks outside the limits");
     } else if (io >= 0) {
-        /* Shared W9 PHY reset and Port B sync pads: driven only on request, after identity. */
+        /* PHY resets and Port B sync pads: low until requested, released after identity. */
         verify_identity(ctrl, done);
         check_safe(ctrl);
-        spibone(ctrl, true, IO_ENABLE, io);
-        require(spibone(ctrl, false, IO_ENABLE, 0) == (uint32_t)io, "IO enable readback failed");
+        io_enable(ctrl, io);
     } else {
         verify_identity(ctrl, done);
         mask = boot_dsp(ctrl, done, core, mask);
@@ -532,8 +552,8 @@ int main(int argc, char **argv) {
     close(ctrl);
     close(done);
     if (load) puts("T55 volatile load + identity verified; fabric receipt published (not audio readiness).");
-    if (io >= 0) printf("W9 PHY reset %s, Port B sync %s.\n", io & 1 ? "driven" : "tri-state",
-                        io & 2 ? "driven" : "tri-state");
+    if (io >= 0) printf("L5 %s, W9 %s, Port B sync %s.\n", io & IO_PHY_RESET_L5 ? "released" : "low",
+                        io & IO_PHY_AB_RESET_W9 ? "released" : "low", io & IO_SYNC_B ? "driven" : "low");
     if (clocks) puts("T55 fabric clocks within limits.");
     if (core) printf("DSP%u WDSP identity qualified; FS/VALID remain off.\n", core);
     return EXIT_SUCCESS;

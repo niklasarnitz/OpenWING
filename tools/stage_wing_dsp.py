@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 DSP_BOARD_PROFILE = "dsp_board_profile.json"
-DSP_BOARD_PROFILE_SHA256 = "3b29934cdc1c704de69b6b028bc71387ab7c50cb74e811fb35ca0f64664a3e9d"
+DSP_BOARD_PROFILE_SHA256 = "1849b434f1c5a974d67a49795cff04ec26caa582a1336396ae022934aab9ee6a"
 # The profile assigns DSP1=input, DSP2=bus, DSP3=fx1, DSP4=fx2. Pin each
 # loader independently of the supplied checksums so a rewritten list cannot
 # make a swap or an otherwise different build pass.

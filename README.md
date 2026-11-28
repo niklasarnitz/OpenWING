@@ -97,13 +97,17 @@ WING_T55_GPU_ROOT=…  OPENAUDIOFPGA_DIR=…  ./compile.sh
 ```
 
 - `WING_T55_FPGA_DIR`: the bound OpenAudioFPGA WING image (schema 2,
-  ABI 0x20000, capabilities 0x3f): `wing-fpga.hex.bin`, `manifest.json`, the
+  ABI 0x20000, capabilities 0x7f): `wing-fpga.hex.bin`, `manifest.json`, the
   three generated CSR files and `dsp_board_profile.json`.
 - `OPENAUDIOFPGA_DIR`: the clean OpenAudioFPGA checkout at the manifest's
   `source_commit`. The SPIBone kernel driver is copied from that commit.
 - `WING_T55_DSP_DIR`: the OpenAudioDSP `wing-wdsp-v1-stock-tdm16-21489` build
   (four raw ADSP-21489 loaders, `SHA256SUMS`, `provenance.txt` with
-  `source_commit`, board profile `3b29934…`).
+  `source_commit`, board profile `1849b434…`: A9 as DSP3's reset and a
+  25 MHz CLKIN). The firmware must program the SHARC PLL to ×16 for that
+  25 MHz CLKIN, as the stock DSP code does (400 MHz CCLK); WDSP IDENTIFY
+  reports CCLK, which must be at least 393.216 MHz for the 24.576 MHz
+  slave-TX BCLK. OpenAudioDSP `targets/wing` does not do this yet.
 - `WING_T55_OMC_DIR`: static ARM hard-float `omc` (OpenMixerControl `wing`
   branch) with `SHA256SUMS` and provenance binding `TARGET_WING`, SPIBone,
   the UAPI, the board profile, `omc_sha256` and `source_commit`.
@@ -122,8 +126,9 @@ On a case-insensitive host, set `WING_BUILD_VOLUME` to a Docker volume.
 its hashes and provenance, and `tools/wing_spibone_header.py`, which compares
 the FPGA manifest with the checked-in board contract
 (`configs/t55-route-contract.json`): every route endpoint as an exact
-(ID, label, lane/slot/DAI or AES50 channel) tuple, DSP3 unavailable, the
-register layout, identity and clock counters. Sources are 1-based (0 = OFF),
+(ID, label, lane/slot/DAI or AES50 channel) tuple including DSP3's 32 slots
+(sources 205–236, destinations 204–235), the register layout, identity,
+clock counters and the MDIO register. Sources are 1-based (0 = OFF),
 destinations 0-based; AES50 B sources are 373–420, destinations 372–419.
 `tools/stage_wing_dsp.py DSP_BUILD NEW_DIR` stages the loaders alone; the
 four loader hashes are pinned in the script.
@@ -155,8 +160,8 @@ Linux enumeration without SPI children or FPGA probe.
 ## 6. Fabric identity
 
 The OpenAudioFPGA `platforms/wing_trion/fabric_id` bench image checks the
-five identity words and measures R2 (49.152 MHz) and M3 (50 MHz) from the
-fabric clock counters. It shares `configs/imx6dl-wing-t55.dtsi` with this
+five identity words and measures E3 (49.152 MHz, the audio clock) and R2
+(25 MHz, the PLL reference) from the fabric clock counters. It shares `configs/imx6dl-wing-t55.dtsi` with this
 image. Do not continue without its pass result.
 
 ## 7. DSP identity (product image, as root)
@@ -164,27 +169,43 @@ image. Do not continue without its pass result.
 ```sh
 wing-t55 pads                               # read-only IOMUXC check against the DT
 wing-t55 load --bench-muted --clocks-verified
-wing-t55 clocks                             # R2, M3, DSP CLKIN, BCLK: Hz and ppm, ±500 ppm
-wing-t55 boot-dsp {1|2|4} --bench-muted     # one core per call
-wing-t55 io-enable {0|1|2|3}                # bit 0 W9 PHY reset, bit 1 Port B sync
+wing-t55 clocks                             # E3, R2, RMII, BCLK: Hz and ppm, ±500 ppm
+wing-t55 boot-dsp {1|2|3|4} --bench-muted   # one core per call
+wing-t55 io-enable {0-7}                    # bit 0 W9, bit 1 Port B sync, bit 2 L5
 ```
 
-`load` checks the pads, uploads the bitstream over SS0 with no chip select,
-prints how long CDONE takes after CRESET_N, enables SPIBone only for the
-expected build ID and verifies identity. `clocks` reads the counters twice
-about 1 s apart with `CLOCK_MONOTONIC_RAW` and only reads. `boot-dsp`
-releases one reset, sends the target-prefixed loader as one SS0 message
-and requires an armed, CRC- and nonce-checked WDSP v1 IDENTIFY reply. Any
-failure after the reset release puts that DSP back into reset. DSP3 is
-blocked: its reset is not qualified and A9 must stay an input. W9 and the
-Port B sync pads stay tri-state until `io-enable` is run after identity.
-As in stock, ECSPI2 CS1 is J2 (GPIO2_26, register select) and CS0 is V6
-(GPIO2_27, DSP passthrough).
+`load` checks the pads, uploads the bitstream over SS0 with no chip select
+(CRESET_N low 2 ms, 5 ms after release, then 16 bytes of 0xFF after the
+image, as stock), prints how long CDONE takes after CRESET_N, enables
+SPIBone only for the expected build ID and verifies identity. It makes one
+attempt; stock retries every 100 ms, but a silent retry would hide a failed
+load and pulse CRESET again. `clocks` reads the counters twice about 1 s
+apart with `CLOCK_MONOTONIC_RAW` and only reads.
+
+As in the stock image, all four DSP resets (U12, B14, A9, A2) are released
+from configuration on and between operations (`wing_dsp_reset_release` =
+0xf). `boot-dsp` pulses one reset low for 2 ms, waits 2 ms, sends the
+target-prefixed loader as one SS0 message and requires an armed, CRC- and
+nonce-checked WDSP v1 IDENTIFY reply. Any failure after the pulse starts
+holds that DSP in reset; reload the fabric before retrying.
+
+W9, L5 and the Port B sync pads are driven low until `io-enable`, which runs
+after identity and releases in stock order: L5, 20 ms, W9, 20 ms, then the
+sync pads. W9 is never released without L5. As in stock, ECSPI2 CS1 is J2 (GPIO2_26,
+register select) and CS0 is V6 (GPIO2_27, DSP passthrough).
 
 `wing-t55` and OMC coordinate through `/run/wing-t55.lock` and the root-only
 receipt `/run/omc-wing-fpga.json`, which binds manifest, bitstream, build ID
 and SS1 endpoint. `dsp_runtime_mask` gains bit `n − 1` only after DSP `n`
 qualified. A failed mutating step leaves no receipt; reload the fabric.
+
+OMC `wing` predates this FPGA ABI and must change before it accepts it:
+`wing-t55-control.cpp` rejects runtime masks outside `0x0b` and
+`wing-wdsp.cpp` uses core mask `0x0b`; both must allow DSP3 (`0x0f`).
+`wing-wdsp.cpp` requires capabilities `0x0f` exactly (now `0x7f`) and
+compares `wing_dsp_reset_release` with the runtime mask; it now reads
+`0x0f` (all released) whenever no boot is in progress. Its provenance must
+bind board profile `1849b434…`.
 
 ## 8. Product
 

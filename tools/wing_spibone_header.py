@@ -63,9 +63,12 @@ def generate(bundle, contract_path=CONTRACT):
         rows = {row[1]: row[2:] for row in csv.reader(stream)
                 if row and row[0] in ("csr_register", "memory_region", "constant")}
     fabric_hz = manifest["fabric_clock_hz"]
+    # Stock clocking: E3 (1024 fs) is the fabric clock; R2 (25 MHz) the BL PLL
+    # reference that yields 50 MHz RMII and feeds the DSP CLKINs.
     if (type(fabric_hz) is not int or fabric_hz <= 0 or
-        fabric_hz != int(rows["config_clock_frequency"][0], 0) or manifest["rmii_clock_hz"] != 50_000_000):
-        raise ValueError("T55 clock requirements disagree with the generated fabric clock or 50 MHz RMII")
+        fabric_hz != int(rows["config_clock_frequency"][0], 0) or manifest["rmii_clock_hz"] != 50_000_000 or
+        manifest.get("reference_clock_hz") != 25_000_000 or profile["clkin_hz"] != 25_000_000):
+        raise ValueError("T55 clock requirements disagree with the generated fabric clock, 25 MHz R2 or 50 MHz RMII")
     routing = manifest["routing"]
     if routing["base"] != 0x80000000 or int(rows["routing"][0], 0) != routing["base"]:
         raise ValueError("expected the generated WING routing window at 0x80000000")
@@ -85,23 +88,28 @@ def generate(bundle, contract_path=CONTRACT):
             raise ValueError(f"unexpected T55 register: {key}")
         regs.append(matches[0])
 
-    # Appended after the ABI-2 block: output enables for the shared pads (W9,
-    # Port B sync), cleared at reset, and free-running clock counters.
-    io = [reg for reg in manifest["registers"] if reg["name"] == "wing_io_enable"]
+    # Appended after the ABI-2 block: pad releases held low at reset (W9, the
+    # Port B sync pads, L5), free-running clock counters and the MDC/MDIO pads.
     def generated(key, offset, mode):
         addr, count, access = rows[key]
         return int(addr, 0) == offset and count == "1" and access.upper() == mode
 
-    if (len(io) != 1 or not generated("wing_io_enable", 0x1820, "RW") or
-        any(io[0].get(field) != value for field, value in {
-            "offset": 0x1820, "width": 32, "access": "RW", "reset": 0, "write_mask": 3,
-            "bits": {"phy_ab_reset_oe": 0, "sync_b_oe": 1}}.items())):
-        raise ValueError("unexpected T55 register: wing_io_enable")
+    def control(key, offset, write_mask, bits):
+        matches = [reg for reg in manifest["registers"] if reg["name"] == key]
+        if (len(matches) != 1 or not generated(key, offset, "RW") or
+            any(matches[0].get(field) != value for field, value in {
+                "offset": offset, "width": 32, "access": "RW", "reset": 0, "write_mask": write_mask,
+                "bits": bits}.items())):
+            raise ValueError(f"unexpected T55 register: {key}")
+        return matches[0]
+
+    io = control("wing_io_enable", 0x1820, 7, {"phy_ab_reset_w9": 0, "sync_b": 1, "phy_reset_l5": 2})
+    mdio = control("wing_mdio", 0x1834, 3, {"mdc_aa10": 0, "mdio_ab10": 1})
     audio = manifest["audio"]
-    nominal = {"audio": fabric_hz, "rmii": 50_000_000, "dsp_clkin": audio["clkin_hz"], "dsp_bclk": audio["bclk_hz"]}
+    nominal = {"audio": fabric_hz, "ref": 25_000_000, "rmii": 50_000_000, "dsp_bclk": audio["bclk_hz"]}
     counters = []
     for index, (label, hz) in enumerate(nominal.items()):
-        key = f"wing_{'clk_' if index < 2 else ''}{label}_count"
+        key = f"wing_{'clk_' if index < 3 else ''}{label}_count"
         matches = [reg for reg in manifest["registers"] if reg["name"] == key]
         offset = 0x1824 + 4*index
         if len(matches) != 1 or not generated(key, offset, "RO") or any(
@@ -110,11 +118,11 @@ def generate(bundle, contract_path=CONTRACT):
             raise ValueError(f"unexpected T55 register: {key}")
         counters.append((label, offset, hz))
 
-    identity = (0x57494E47, 0x20000, manifest["build_id"], 0x3F)
+    identity = (0x57494E47, 0x20000, manifest["build_id"], 0x7F)
     if (tuple(reg["value"] for reg in regs[:4]) != identity or
         (manifest["magic"], manifest["abi_version"], manifest["feature_flags"]) != (identity[0], identity[1], identity[3]) or
         regs[4]["bits"]["ready"] != 0 or
-        [(reg["reset"], reg["write_mask"]) for reg in regs[5:]] != [(0, 11), (0, 15), (0, 15)]):
+        [(reg["reset"], reg["write_mask"]) for reg in regs[5:]] != [(15, 15), (0, 15), (0, 15)]):
         raise ValueError("incompatible T55 identity, ready bit or DSP reset controls")
     if any((bundle / name).stat().st_size >= 65536 for name in DSP_IMAGES):
         raise ValueError("DSP loader plus target byte must fit one 65536-byte SPI message")
@@ -126,8 +134,11 @@ def generate(bundle, contract_path=CONTRACT):
     lines.append("static const struct { uint32_t addr, val; } identity[] = {")
     lines.extend(f"    {{0x{reg['offset']:08x}u, 0x{reg['value']:08x}u}}," for reg in regs[:4])
     lines.append("};")
-    lines.append(f"#define IO_ENABLE 0x{io[0]['offset']:08x}u")
-    lines.append(f"#define IO_ENABLE_MASK 0x{io[0]['write_mask']:x}u")
+    lines.append(f"#define IO_ENABLE 0x{io['offset']:08x}u")
+    lines.append(f"#define IO_ENABLE_MASK 0x{io['write_mask']:x}u")
+    lines.extend(f"#define IO_{name.upper()} (1u << {bit})" for name, bit in io["bits"].items())
+    lines.append(f"#define MDIO 0x{mdio['offset']:08x}u")
+    lines.extend(f"#define {name.split('_')[0].upper()}_BIT (1u << {bit})" for name, bit in mdio["bits"].items())
     lines.append("static const struct counter counters[] = {")
     lines.extend(f'    {{"{label}", 0x{offset:08x}u, {hz}u}},' for label, offset, hz in counters)
     lines.extend(("};", "static const struct input inputs[] = {"))

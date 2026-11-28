@@ -5,7 +5,7 @@
   "audio_data_width": 32,
   "word_format": "signed Q4.28",
   "bclk_hz": 24576000,
-  "clkin_hz": 12288000,
+  "clkin_hz": 25000000,
   "fs_delay_bits": 1,
   "clock_role": "fpga-master",
   "dsp": [
@@ -32,7 +32,7 @@
     {
       "id": 3, "role": "fx1", "first_id": 204, "slots_used": 32,
       "slot_roles": [[0,23,"raw/gate_eq_comp"],[24,31,"fx_return/fx_pre_fader"]],
-      "reset_n": null, "clkin": ["A3","GPIOT_TXN06"],
+      "reset_n": ["A9","GPIOT_TXP23"], "clkin": ["A3","GPIOT_TXN06"],
       "spi": {"mosi":["C4","GPIOT_TXN03"],"miso":["A4","GPIOT_TXP06"],"sck":["A5","GPIOT_TXP07"],"sel":["B5","GPIOT_TXN07"]},
       "rx_clock": [8,"E8","GPIOT_TXP16"], "rx_fs": [14,"A8","GPIOT_TXN18"],
       "tx_clock": [4,"B7","GPIOT_TXN14"], "tx_fs": [18,"F8","GPIOT_TXN16"],

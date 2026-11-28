@@ -85,12 +85,12 @@
             "size": 1,
             "type": "ro"
         },
-        "wing_clk_rmii_count": {
+        "wing_clk_ref_count": {
             "addr": 6184,
             "size": 1,
             "type": "ro"
         },
-        "wing_dsp_clkin_count": {
+        "wing_clk_rmii_count": {
             "addr": 6188,
             "size": 1,
             "type": "ro"
@@ -99,6 +99,11 @@
             "addr": 6192,
             "size": 1,
             "type": "ro"
+        },
+        "wing_mdio": {
+            "addr": 6196,
+            "size": 1,
+            "type": "rw"
         }
     },
     "constants": {

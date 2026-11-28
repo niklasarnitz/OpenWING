@@ -71,31 +71,43 @@ def main():
     slow = run("clocks", READ_ONLY="1", PRELOADED="1", FAULT="slow-rmii", error="outside the limits")
     assert "rmii" in slow.stdout and slow.stdout.count("PASS") == 3, slow
     run("clocks", READ_ONLY="1", PRELOADED="1", FAULT="no-bclk", error="outside the limits")
+    slow = run("clocks", READ_ONLY="1", PRELOADED="1", FAULT="slow-r2", error="outside the limits")
+    assert "ref" in slow.stdout and slow.stdout.count("PASS") == 3, slow
     assert receipt.read_bytes() == pristine
-    enabled = run("io-enable", "3", PRELOADED="1")
-    assert "IO enable 3" in enabled.stdout and "Port B sync driven" in enabled.stdout, enabled
+    # Stock order: L5, 20 ms, W9, 20 ms, then the sync pads; the mock checks the gaps.
+    enabled = run("io-enable", "7", PRELOADED="1")
+    assert [line for line in enabled.stdout.splitlines() if line.startswith("IO enable")] == [
+        "IO enable 0", "IO enable 4", "IO enable 5", "IO enable 7"], enabled
+    assert "L5 released, W9 released, Port B sync driven" in enabled.stdout, enabled
     expect_mask(0)
-    run("io-enable", "4", error="usage")
-    run("boot-dsp", "3", "--bench-muted", error="DSP3 blocked")
+    cleared = run("io-enable", "4", PRELOADED="1", PRIOR_IO="7")
+    assert "IO enable 4" in cleared.stdout and "L5 released, W9 low, Port B sync low" in cleared.stdout, cleared
+    run("io-enable", "1", PRELOADED="1", error="only after L5")
+    run("io-enable", "8", error="usage")
+    run("boot-dsp", "5", "--bench-muted", error="usage")
+    expect_mask(0)
+
     with open("/run/wing-t55.lock", "rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         run(*boot1, error="bring-up lock unavailable")
     expect_mask(0)
-    for core, mask in ((1, 0), (4, 1), (2, 9)):
-        run("boot-dsp", str(core), "--bench-muted", PRELOADED="1", PRIOR_RESET=str(mask), **frames(core))
+    for core, mask in ((1, 0), (4, 1), (3, 9), (2, 13)):
+        booted = run("boot-dsp", str(core), "--bench-muted", PRELOADED="1", **frames(core))
+        assert f"DSP{core} reset pulsed" in booted.stdout, booted
         expect_mask(mask | (1 << (core - 1)))
+    run("boot-dsp", "3", "--bench-muted", PRELOADED="1", error="already booted", **frames(3))
 
-    def reject(error, fault="", prior="0", released=False, **reply):
+    def reject(error, fault="", prior="15", released=False, **reply):
         receipt.write_bytes(pristine)
         receipt.chmod(0o600)
         result = run(*boot1, error=error, PRELOADED="1", PRIOR_RESET=prior, FAULT=fault, **frames(1, **reply))
         assert not receipt.exists()
-        # Any failure after reset release must put the DSP back into reset.
+        # Any failure after the reset pulse starts must hold that DSP in reset.
         assert ("DSP reset re-asserted" in result.stdout) == released, result
-        assert ("DSP put back into reset" in result.stderr) == released, result
+        assert ("DSP held in reset" in result.stderr) == released, result
 
-    reject("live DSP reset state", prior="2")
-    reject("reset release readback", "bad-reset-readback", released=True)
+    reject("not all released", prior="14")
+    reject("DSP reset readback", "bad-reset-readback", released=True)
     reject("FS and VALID", "audio-active")
     reject("FPGA identity mismatch", "wrong-build")
     reject("one continuous SS0 message", "bufsiz")
@@ -110,7 +122,7 @@ def main():
     wrong = (bundle / "dsp2.ldr").read_bytes()
     loader.write_bytes(wrong.ljust(loader.stat().st_size, b"\0"))  # Exercise hash, not stat.
     reject("SHA-256 mismatch: dsp1.ldr")
-    print("Mocked pads, FPGA load, clocks, IO enable and DSP1/4/2 qualification passed;"
+    print("Mocked pads, FPGA load, clocks, IO enable and DSP1/4/3/2 qualification passed;"
           " all negative paths failed closed.")
 
 

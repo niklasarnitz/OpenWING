@@ -5,11 +5,11 @@
   "toolchain": "Efinity 2026.1.132",
   "abi_version": 131072,
   "magic": 1464421959,
-  "build_id": 4133256551,
-  "source_sha256": "f65c7d67c727a584dbab28a6b753059a447f259f29481fab2a5ed927db6d1e1d",
-  "source_commit": "a2ea88a41630f8ea16d1ea06a295028c5e4a482b",
+  "build_id": 826955155,
+  "source_sha256": "314a5593c4358aafcd3e66f82a1236ac6d7e04edb29bcb973b2b3bb193389728",
+  "source_commit": "46c73bd54406c652ee7fa8c7dfbf5031f39d128e",
   "source_dirty": false,
-  "feature_flags": 63,
+  "feature_flags": 127,
   "num_inputs": 768,
   "num_outputs": 768,
   "num_aes50_ports": 1,
@@ -24,6 +24,7 @@
   "audio_data_width": 32,
   "board_qualification": "required-before-dsp-fs",
   "fabric_clock_hz": 49152000,
+  "reference_clock_hz": 25000000,
   "rmii_clock_hz": 50000000,
   "registers": [
     {
@@ -45,14 +46,14 @@
       "offset": 6152,
       "width": 32,
       "access": "RO",
-      "value": 4133256551
+      "value": 826955155
     },
     {
       "name": "wing_capabilities",
       "offset": 6156,
       "width": 32,
       "access": "RO",
-      "value": 63
+      "value": 127
     },
     {
       "name": "wing_status",
@@ -69,8 +70,8 @@
       "offset": 6164,
       "width": 32,
       "access": "RW",
-      "reset": 0,
-      "write_mask": 11
+      "reset": 15,
+      "write_mask": 15
     },
     {
       "name": "wing_dsp_audio_enable",
@@ -94,11 +95,12 @@
       "width": 32,
       "access": "RW",
       "bits": {
-        "phy_ab_reset_oe": 0,
-        "sync_b_oe": 1
+        "phy_ab_reset_w9": 0,
+        "sync_b": 1,
+        "phy_reset_l5": 2
       },
       "reset": 0,
-      "write_mask": 3
+      "write_mask": 7
     },
     {
       "name": "wing_clk_audio_count",
@@ -108,18 +110,18 @@
       "nominal_hz": 49152000
     },
     {
-      "name": "wing_clk_rmii_count",
+      "name": "wing_clk_ref_count",
       "offset": 6184,
       "width": 32,
       "access": "RO",
-      "nominal_hz": 50000000
+      "nominal_hz": 25000000
     },
     {
-      "name": "wing_dsp_clkin_count",
+      "name": "wing_clk_rmii_count",
       "offset": 6188,
       "width": 32,
       "access": "RO",
-      "nominal_hz": 12288000
+      "nominal_hz": 50000000
     },
     {
       "name": "wing_dsp_bclk_count",
@@ -127,6 +129,18 @@
       "width": 32,
       "access": "RO",
       "nominal_hz": 24576000
+    },
+    {
+      "name": "wing_mdio",
+      "offset": 6196,
+      "width": 32,
+      "access": "RW",
+      "bits": {
+        "mdc_aa10": 0,
+        "mdio_ab10": 1
+      },
+      "reset": 0,
+      "write_mask": 3
     }
   ],
   "routing": {
@@ -146,9 +160,9 @@
     "address_unit": "byte"
   },
   "csr_sha256": {
-    "csr.csv": "cafede043b187aa4a603d8ff7a1a100c1ac43bd1af1094915029a668fe0f6acd",
-    "csr.json": "e14e05b671065bf64b4c5027be5fcd1a0d740c471fa4a487a4a6061015a6edfe",
-    "software/include/generated/csr.h": "14b7c001dc99e3a8bd5c7b55d51a7121d1fbf488eb6426a7a86f805d05268090"
+    "csr.csv": "7ad587643d9d24229ceb04c68ccfd31c34faa09d0eb39deec4306162a9e85574",
+    "csr.json": "602b4369e8749a79d998dbb823eea5c305041d3aafe371112181a9b80ab722c8",
+    "software/include/generated/csr.h": "bc7760f006bd9982ed34ae1838b1dbace59b8c20567fbc4e07265248a7b8342b"
   },
   "bitstream": {
     "file": "wing-fpga.hex.bin",
@@ -161,17 +175,12 @@
     "audio_data_width": 32,
     "word_format": "signed Q4.28",
     "bclk_hz": 24576000,
-    "clkin_hz": 12288000,
+    "clkin_hz": 25000000,
     "fs_delay_bits": 1,
     "clock_role": "fpga-master"
   },
-  "dsp_board_profile_sha256": "3b29934cdc1c704de69b6b028bc71387ab7c50cb74e811fb35ca0f64664a3e9d",
-  "unavailable_dsp": [
-    {
-      "dsp": 3,
-      "reason": "no qualified reset control"
-    }
-  ],
+  "dsp_board_profile_sha256": "1849b434f1c5a974d67a49795cff04ec26caa582a1336396ae022934aab9ee6a",
+  "unavailable_dsp": [],
   "channels": {
     "sources": [
       {
@@ -1085,6 +1094,262 @@
         "slot": 1,
         "slot_id": 49,
         "dai": 1
+      },
+      {
+        "id": 205,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 0,
+        "slot_id": 0,
+        "dai": 20
+      },
+      {
+        "id": 206,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 1,
+        "slot_id": 1,
+        "dai": 20
+      },
+      {
+        "id": 207,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 2,
+        "slot_id": 2,
+        "dai": 20
+      },
+      {
+        "id": 208,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 3,
+        "slot_id": 3,
+        "dai": 20
+      },
+      {
+        "id": 209,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 4,
+        "slot_id": 4,
+        "dai": 20
+      },
+      {
+        "id": 210,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 5,
+        "slot_id": 5,
+        "dai": 20
+      },
+      {
+        "id": 211,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 6,
+        "slot_id": 6,
+        "dai": 20
+      },
+      {
+        "id": 212,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 7,
+        "slot_id": 7,
+        "dai": 20
+      },
+      {
+        "id": 213,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 8,
+        "slot_id": 8,
+        "dai": 20
+      },
+      {
+        "id": 214,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 9,
+        "slot_id": 9,
+        "dai": 20
+      },
+      {
+        "id": 215,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 10,
+        "slot_id": 10,
+        "dai": 20
+      },
+      {
+        "id": 216,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 11,
+        "slot_id": 11,
+        "dai": 20
+      },
+      {
+        "id": 217,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 12,
+        "slot_id": 12,
+        "dai": 20
+      },
+      {
+        "id": 218,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 13,
+        "slot_id": 13,
+        "dai": 20
+      },
+      {
+        "id": 219,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 14,
+        "slot_id": 14,
+        "dai": 20
+      },
+      {
+        "id": 220,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 15,
+        "slot_id": 15,
+        "dai": 20
+      },
+      {
+        "id": 221,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 0,
+        "slot_id": 16,
+        "dai": 9
+      },
+      {
+        "id": 222,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 1,
+        "slot_id": 17,
+        "dai": 9
+      },
+      {
+        "id": 223,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 2,
+        "slot_id": 18,
+        "dai": 9
+      },
+      {
+        "id": 224,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 3,
+        "slot_id": 19,
+        "dai": 9
+      },
+      {
+        "id": 225,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 4,
+        "slot_id": 20,
+        "dai": 9
+      },
+      {
+        "id": 226,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 5,
+        "slot_id": 21,
+        "dai": 9
+      },
+      {
+        "id": 227,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 6,
+        "slot_id": 22,
+        "dai": 9
+      },
+      {
+        "id": 228,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 7,
+        "slot_id": 23,
+        "dai": 9
+      },
+      {
+        "id": 229,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 8,
+        "slot_id": 24,
+        "dai": 9
+      },
+      {
+        "id": 230,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 9,
+        "slot_id": 25,
+        "dai": 9
+      },
+      {
+        "id": 231,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 10,
+        "slot_id": 26,
+        "dai": 9
+      },
+      {
+        "id": 232,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 11,
+        "slot_id": 27,
+        "dai": 9
+      },
+      {
+        "id": 233,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 12,
+        "slot_id": 28,
+        "dai": 9
+      },
+      {
+        "id": 234,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 13,
+        "slot_id": 29,
+        "dai": 9
+      },
+      {
+        "id": 235,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 14,
+        "slot_id": 30,
+        "dai": 9
+      },
+      {
+        "id": 236,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 15,
+        "slot_id": 31,
+        "dai": 9
       },
       {
         "id": 309,
@@ -2367,6 +2632,262 @@
         "slot": 1,
         "slot_id": 49,
         "dai": 15
+      },
+      {
+        "id": 204,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 0,
+        "slot_id": 0,
+        "dai": 17
+      },
+      {
+        "id": 205,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 1,
+        "slot_id": 1,
+        "dai": 17
+      },
+      {
+        "id": 206,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 2,
+        "slot_id": 2,
+        "dai": 17
+      },
+      {
+        "id": 207,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 3,
+        "slot_id": 3,
+        "dai": 17
+      },
+      {
+        "id": 208,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 4,
+        "slot_id": 4,
+        "dai": 17
+      },
+      {
+        "id": 209,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 5,
+        "slot_id": 5,
+        "dai": 17
+      },
+      {
+        "id": 210,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 6,
+        "slot_id": 6,
+        "dai": 17
+      },
+      {
+        "id": 211,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 7,
+        "slot_id": 7,
+        "dai": 17
+      },
+      {
+        "id": 212,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 8,
+        "slot_id": 8,
+        "dai": 17
+      },
+      {
+        "id": 213,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 9,
+        "slot_id": 9,
+        "dai": 17
+      },
+      {
+        "id": 214,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 10,
+        "slot_id": 10,
+        "dai": 17
+      },
+      {
+        "id": 215,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 11,
+        "slot_id": 11,
+        "dai": 17
+      },
+      {
+        "id": 216,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 12,
+        "slot_id": 12,
+        "dai": 17
+      },
+      {
+        "id": 217,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 13,
+        "slot_id": 13,
+        "dai": 17
+      },
+      {
+        "id": 218,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 14,
+        "slot_id": 14,
+        "dai": 17
+      },
+      {
+        "id": 219,
+        "dsp": 3,
+        "lane": 0,
+        "slot": 15,
+        "slot_id": 15,
+        "dai": 17
+      },
+      {
+        "id": 220,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 0,
+        "slot_id": 16,
+        "dai": 16
+      },
+      {
+        "id": 221,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 1,
+        "slot_id": 17,
+        "dai": 16
+      },
+      {
+        "id": 222,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 2,
+        "slot_id": 18,
+        "dai": 16
+      },
+      {
+        "id": 223,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 3,
+        "slot_id": 19,
+        "dai": 16
+      },
+      {
+        "id": 224,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 4,
+        "slot_id": 20,
+        "dai": 16
+      },
+      {
+        "id": 225,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 5,
+        "slot_id": 21,
+        "dai": 16
+      },
+      {
+        "id": 226,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 6,
+        "slot_id": 22,
+        "dai": 16
+      },
+      {
+        "id": 227,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 7,
+        "slot_id": 23,
+        "dai": 16
+      },
+      {
+        "id": 228,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 8,
+        "slot_id": 24,
+        "dai": 16
+      },
+      {
+        "id": 229,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 9,
+        "slot_id": 25,
+        "dai": 16
+      },
+      {
+        "id": 230,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 10,
+        "slot_id": 26,
+        "dai": 16
+      },
+      {
+        "id": 231,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 11,
+        "slot_id": 27,
+        "dai": 16
+      },
+      {
+        "id": 232,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 12,
+        "slot_id": 28,
+        "dai": 16
+      },
+      {
+        "id": 233,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 13,
+        "slot_id": 29,
+        "dai": 16
+      },
+      {
+        "id": 234,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 14,
+        "slot_id": 30,
+        "dai": 16
+      },
+      {
+        "id": 235,
+        "dsp": 3,
+        "lane": 1,
+        "slot": 15,
+        "slot_id": 31,
+        "dai": 16
       },
       {
         "id": 308,
