@@ -14,10 +14,10 @@ DSP_BOARD_PROFILE_SHA256 = "1849b434f1c5a974d67a49795cff04ec26caa582a1336396ae02
 # loader independently of the supplied checksums so a rewritten list cannot
 # make a swap or an otherwise different build pass.
 LOADERS = {
-    "dsp1.ldr": "ef38864e9eb744a3f2a731497ea25c007fa33fad7774f97d4bd3b2dc5c44dba1",
-    "dsp2.ldr": "35145d30348aa6b0b188ffa392c8b5666fa5e4e36192f0df1dadb6d3032cead0",
-    "dsp3.ldr": "634ce612560507ae55fa1ce53b8a0516a11c724514d0f78ae85a5d01f07bb9bb",
-    "dsp4.ldr": "f8145e8fdc1c878d79591273a0a37b8c01ab44e856eea70c61d6edaf911ccc3a",
+    "dsp1.ldr": "35b0072d3a8134e931a9a12414cff9163936832242db7e6f36043bcceb85de2d",
+    "dsp2.ldr": "a259c5825e151384353238088dc1fb7648b8aa24e4ea943d9bc36bb62268e347",
+    "dsp3.ldr": "511f6d67e897728c2e562a5ac4604452d9b333e12655096719807bc081d5fc68",
+    "dsp4.ldr": "7cca1df8c76584af68050b1d7409c791e3c5de3ce687635692055fb68334efc1",
 }
 DSP_IMAGES = tuple(LOADERS)
 PROVENANCE = {

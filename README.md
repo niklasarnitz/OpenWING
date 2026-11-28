@@ -107,8 +107,9 @@ WING_T55_GPU_ROOT=…  OPENAUDIOFPGA_DIR=…  ./compile.sh
   25 MHz CLKIN). The firmware must program the SHARC PLL to ×16 for that
   25 MHz CLKIN, as the stock DSP code does (400 MHz CCLK); WDSP IDENTIFY
   reports CCLK, which must be at least 393.216 MHz for the 24.576 MHz
-  slave-TX BCLK. OpenAudioDSP `targets/wing` does not do this yet.
-- `WING_T55_OMC_DIR`: static ARM hard-float `omc` (OpenMixerControl `wing`
+  slave-TX BCLK. OpenAudioDSP `combined` does this since 2ed0e4e; the
+  pinned loaders are that commit's CCES 2.12.1 build.
+- `WING_T55_OMC_DIR`: static ARM hard-float `omc` (OpenMixerControl `combined`
   branch) with `SHA256SUMS` and provenance binding `TARGET_WING`, SPIBone,
   the UAPI, the board profile, `omc_sha256` and `source_commit`.
 - `WING_T55_UI_DIR`: [OpenWING UI](https://github.com/OpenMixerProject/OpenWING-ui)
@@ -204,13 +205,11 @@ receipt `/run/omc-wing-fpga.json`, which binds manifest, bitstream, build ID
 and SS1 endpoint. `dsp_runtime_mask` gains bit `n − 1` only after DSP `n`
 qualified. A failed mutating step leaves no receipt; reload the fabric.
 
-OMC `wing` predates this FPGA ABI and must change before it accepts it:
-`wing-t55-control.cpp` rejects runtime masks outside `0x0b` and
-`wing-wdsp.cpp` uses core mask `0x0b`; both must allow DSP3 (`0x0f`).
-`wing-wdsp.cpp` requires capabilities `0x0f` exactly (now `0x7f`) and
-compares `wing_dsp_reset_release` with the runtime mask; it now reads
-`0x0f` (all released) whenever no boot is in progress. Its provenance must
-bind board profile `1849b434…`.
+OMC `combined` accepts this FPGA ABI since 42b5409: runtime masks up to
+`0x0f` (DSP3 included), the required capability bits rather than one exact
+mask (the image reports `0x7f`), `wing_dsp_reset_release` reading `0x0f`
+before any WDSP command, and only board profile `1849b434…`. OMC `wing`
+predates it and rejects this image.
 
 ## 8. Product
 
