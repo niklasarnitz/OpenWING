@@ -370,9 +370,7 @@ gzip -9 -n -f "${BUILD_DIR}/initramfs.cpio"
 #############################################################
 echo "[build] Linux kernel + T55 product DTS"
 cd "${BUILD_DIR}/linux-${LINUX_VER}"
-cp "${ROOT_DIR}/configs/imx6dl-wing-usb-console.dts" arch/arm/boot/dts/nxp/imx/imx6dl-wing-usb-console.dts
-cat "${ROOT_DIR}/configs/imx6dl-wing-t55-bringup.dtsi" >> arch/arm/boot/dts/nxp/imx/imx6dl-wing-usb-console.dts
-cat "${ROOT_DIR}/configs/imx6dl-wing-t55-spibone.dtsi" >> arch/arm/boot/dts/nxp/imx/imx6dl-wing-usb-console.dts
+cp "${ROOT_DIR}/configs/imx6dl-wing-t55.dts" "${ROOT_DIR}/configs/imx6dl-wing-t55.dtsi" arch/arm/boot/dts/nxp/imx/
 echo "[build] In-tree SPIBone driver from OpenAudioFPGA"
 install -D -m 0644 "${ROOT_DIR}/configs/spibone/Kconfig" drivers/misc/spibone/Kconfig
 install -m 0644 "${ROOT_DIR}/configs/spibone/Kbuild" drivers/misc/spibone/
@@ -384,8 +382,8 @@ if ! grep -Fxq 'obj-$(CONFIG_SPIBONE) += spibone/' drivers/misc/Makefile; then
     printf '\nobj-$(CONFIG_SPIBONE) += spibone/\n' >> drivers/misc/Makefile
 fi
 
-if ! grep -q "imx6dl-wing-usb-console.dtb" arch/arm/boot/dts/nxp/imx/Makefile; then
-    echo 'dtb-$(CONFIG_SOC_IMX6Q) += imx6dl-wing-usb-console.dtb' >> arch/arm/boot/dts/nxp/imx/Makefile
+if ! grep -q "imx6dl-wing-t55.dtb" arch/arm/boot/dts/nxp/imx/Makefile; then
+    echo 'dtb-$(CONFIG_SOC_IMX6Q) += imx6dl-wing-t55.dtb' >> arch/arm/boot/dts/nxp/imx/Makefile
 fi
 
 cp "${ROOT_DIR}/configs/config_linux" .config
@@ -403,7 +401,21 @@ for option in SPIBONE SERIAL_IMX DEVTMPFS INPUT_EVDEV INPUT_UINPUT HID_MULTITOUC
         exit 1
     fi
 done
-make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" -j"$(nproc)" zImage nxp/imx/imx6dl-wing-usb-console.dtb
+make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" -j"$(nproc)" zImage nxp/imx/imx6dl-wing-t55.dtb
+# The image must not reach the eMMC or rewrite the NOR: keep USDHC3 off and
+# every NOR partition read-only in the DTB that actually ships.
+dtb=arch/arm/boot/dts/nxp/imx/imx6dl-wing-t55.dtb
+nor=/soc/bus@2000000/spba-bus@2000000/spi@2008000/flash@0/partitions
+if [[ "$(fdtget -t s "${dtb}" /soc/bus@2100000/mmc@2198000 status)" != disabled ]]; then
+    echo "[error] USDHC3 (eMMC) must be disabled in the T55 DTB" >&2
+    exit 1
+fi
+for partition in $(fdtget -l "${dtb}" "${nor}"); do
+    if ! fdtget -p "${dtb}" "${nor}/${partition}" | grep -Fxq read-only; then
+        echo "[error] NOR ${partition} must be read-only in the T55 DTB" >&2
+        exit 1
+    fi
+done
 for symbol in spibone_probe uinput_misc_init; do
     if ! grep -qw "${symbol}" System.map; then
         echo "[error] ${symbol} missing from linked ARM kernel" >&2
@@ -424,14 +436,14 @@ cp .config "${OUT_DIR}/wing-t55-kernel.config"
 #
 ############################################################
 cp arch/arm/boot/zImage "${OUT_DIR}/wing-t55-zImage"
-cp arch/arm/boot/dts/nxp/imx/imx6dl-wing-usb-console.dtb "${OUT_DIR}/imx6dl-wing-usb-console.dtb"
+cp arch/arm/boot/dts/nxp/imx/imx6dl-wing-t55.dtb "${OUT_DIR}/imx6dl-wing-t55.dtb"
 cp "${BUILD_DIR}/initramfs.cpio.gz" "${OUT_DIR}/wing-t55-initramfs.cpio.gz"
 
 echo "[build] wingfw package"
 python3 "${ROOT_DIR}/tools/build_linux_wingfw.py" \
     --uboot-imx "${UBOOT_IMX}" \
     --kernel "${OUT_DIR}/wing-t55-zImage" \
-    --dtb "${OUT_DIR}/imx6dl-wing-usb-console.dtb" \
+    --dtb "${OUT_DIR}/imx6dl-wing-t55.dtb" \
     --initramfs "${OUT_DIR}/wing-t55-initramfs.cpio.gz" \
     --fit-output "${OUT_DIR}/wing-t55.itb" \
     --version linux-t55 \
@@ -443,7 +455,7 @@ python3 "${ROOT_DIR}/tools/wing_release_manifest.py" "${BUNDLE_DIR}" "${OUTPUT_W
     --wingfw "${OUTPUT_WINGFW}" \
     --uboot-imx "${UBOOT_IMX}" --uboot-config "${OUT_DIR}/u-boot-linux.config" --uboot-version "${UBOOT_VER}" \
     --kernel "${OUT_DIR}/wing-t55-zImage" --kernel-config "${OUT_DIR}/wing-t55-kernel.config" \
-    --linux-version "${LINUX_VER}" --dtb "${OUT_DIR}/imx6dl-wing-usb-console.dtb" \
+    --linux-version "${LINUX_VER}" --dtb "${OUT_DIR}/imx6dl-wing-t55.dtb" \
     --initramfs "${OUT_DIR}/wing-t55-initramfs.cpio.gz" \
     --openwing-commit "${OPENWING_COMMIT}" --openwing-dirty "${OPENWING_DIRTY}"
 

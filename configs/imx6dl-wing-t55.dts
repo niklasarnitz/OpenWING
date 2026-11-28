@@ -7,7 +7,8 @@
 	model = "Behringer Wing Compact (Console & Display)";
 	compatible = "behringer,wing-compact", "fsl,imx6dl";
 	pinctrl-names = "default";
-	pinctrl-0 = <&pinctrl_pnlc_boot &pinctrl_csc &pinctrl_fpga_ctrl>;
+	/* CRESET/CDONE belong to the T55 SPI link; see imx6dl-wing-t55.dtsi. */
+	pinctrl-0 = <&pinctrl_pnlc_boot &pinctrl_csc>;
 	
 	/*
 	* WING Compact uses i.MX6 Solo-class silicon: the kernel still uses the
@@ -190,14 +191,16 @@
 	status = "disabled";
 };
 
+/* eMMC: nothing in the T55 image reads or writes it. Keeping the controller
+ * off means Linux cannot change the stock partition layout either. */
 &usdhc3 {
-	pinctrl-names = "default"; 
+	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_usdhc3>;
 	bus-width = <4>;
 	non-removable;
 	no-1-8-v;
 	keep-power-in-suspend;
-	status = "okay";
+	status = "disabled";
 };
 
 &usdhc4 {
@@ -231,16 +234,19 @@
 
 			partition@0 {
 				label = "bootloader";
+				read-only;
 				reg = <0x00000000 0x00100000>; /* 1MB Bootloader & DCD Header */
 			};
 
 			partition@100000 {
 				label = "env";
+				read-only;
 				reg = <0x00100000 0x00080000>; /* 512KB Environment Config */
 			};
 
 			partition@180000 {
 				label = "data";
+				read-only;
 				reg = <0x00180000 0x00e80000>; /* Verbleibender NOR Flash Speicher */
 			};
 		};
@@ -255,20 +261,9 @@
 	#size-cells = <0>;
 
 	pinctrl-names = "default";
-	pinctrl-0 = <&pinctrl_ecspi2>;
 
-	/* The i.MX6 SS pads reach the FPGA but are not muxed as ECSPI2 chip selects here. */
-	cs-gpios = <0>;
-
+	/* Chip selects, children and pinctrl: imx6dl-wing-t55.dtsi. */
 	status = "okay";
-
-	fpga@0 {
-		compatible = "rohm,dh2228fv";
-		reg = <0>;
-		spi-max-frequency = <200000000>;
-
-        spi-cs-high; 
-	};
 };
 
 &ecspi3 {
@@ -415,3 +410,5 @@
         >;
     };
 };
+
+#include "imx6dl-wing-t55.dtsi"

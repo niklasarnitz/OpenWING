@@ -20,7 +20,7 @@
 	};
 };
 
-/* Same UART and OTG peripheral as imx6dl-wing-usb-console.dts. */
+/* Same UART and OTG peripheral as configs/imx6dl-wing-t55.dts. */
 &uart2 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_uart2>;

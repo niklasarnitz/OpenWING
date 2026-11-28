@@ -1,8 +1,12 @@
-/* Only the manual T55 image uses the FPGA's two active-low GPIO selects. */
+/* T55 link of the WING Compact, shared by the product image and the
+ * OpenAudioFPGA fabric-ID bench: ECSPI2 with two active-low GPIO selects,
+ * SS0 as spidev (passive FPGA configuration with SPI_NO_CS, then the DSP
+ * loader and WDSP traffic) and SS1 as the SPIBone register bridge.
+ * CRESET_N and CDONE are claimed by ECSPI2, their only consumer, so they are
+ * muxed when the T55 link probes and not by the root node. */
 &ecspi2 {
-	pinctrl-0 = <&pinctrl_ecspi2 &pinctrl_t55_cs>;
+	pinctrl-0 = <&pinctrl_ecspi2 &pinctrl_t55_cs &pinctrl_fpga_ctrl>;
 	cs-gpios = <&gpio2 26 GPIO_ACTIVE_LOW>, <&gpio2 27 GPIO_ACTIVE_LOW>;
-	/delete-node/ fpga@0;
 
 	dsp@0 {
 		compatible = "rohm,dh2228fv"; /* Linux 6.6 spidev binding */
@@ -14,7 +18,7 @@
 	};
 
 	fpga@1 {
-		compatible = "rohm,dh2228fv";
+		compatible = "openmixer,wing-spibone";
 		reg = <1>;
 		spi-max-frequency = <2000000>;
 		spi-cs-setup-delay-ns = <300>;
