@@ -16,6 +16,7 @@ from stage_wing_dsp import digest
 def run(*args, error=None, **env):
     result = subprocess.run([sys.argv[1], *args], env={**os.environ, **env}, capture_output=True, text=True)
     assert result.returncode == int(error is not None) and (error is None or error in result.stderr), result
+    return result
 
 
 def main():
@@ -46,13 +47,34 @@ def main():
         return dict(WDSP_REQUEST=(request + struct.pack(">I", check)).hex(),
                     WDSP_REPLY=(reply + struct.pack(">I", zlib.crc32(reply))).hex())
 
+    assert "wing-t55 clocks" in run("help").stdout
+    assert "match the device tree" in run("pads").stdout
+    run("pads", FAULT="pad-cdone", error="pad mux differs")
     run(*boot1, error="no matching boot-local")
+    run("clocks", READ_ONLY="1", error="no matching boot-local")
     run("load", "--bench-muted", error="clocks-verified")
+    run(*load, FAULT="pad-miso", error="pad mux differs")
     run(*load, FAULT="short-fpga", error="short or failed passive SPI")
     assert not receipt.exists()
-    run(*load)
+    run(*load, FAULT="old-caps", error="FPGA identity mismatch")
+    assert not receipt.exists()
+    loaded = run(*load)
+    assert "ms after the last configuration byte" in loaded.stdout, loaded
     expect_mask(0)
     pristine = receipt.read_bytes()
+
+    # Read-only clock check keeps the receipt and touches nothing but reads.
+    clocks = run("clocks", READ_ONLY="1", PRELOADED="1")
+    assert clocks.stdout.count("PASS") == 4 and "within limits" in clocks.stdout, clocks
+    assert receipt.read_bytes() == pristine
+    slow = run("clocks", READ_ONLY="1", PRELOADED="1", FAULT="slow-rmii", error="outside the limits")
+    assert "rmii" in slow.stdout and slow.stdout.count("PASS") == 3, slow
+    run("clocks", READ_ONLY="1", PRELOADED="1", FAULT="no-bclk", error="outside the limits")
+    assert receipt.read_bytes() == pristine
+    enabled = run("io-enable", "3", PRELOADED="1")
+    assert "IO enable 3" in enabled.stdout and "Port B sync driven" in enabled.stdout, enabled
+    expect_mask(0)
+    run("io-enable", "4", error="usage")
     run("boot-dsp", "3", "--bench-muted", error="DSP3 blocked")
     with open("/run/wing-t55.lock", "rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -62,29 +84,33 @@ def main():
         run("boot-dsp", str(core), "--bench-muted", PRELOADED="1", PRIOR_RESET=str(mask), **frames(core))
         expect_mask(mask | (1 << (core - 1)))
 
-    def reject(error, fault="", prior="0", **reply):
+    def reject(error, fault="", prior="0", released=False, **reply):
         receipt.write_bytes(pristine)
         receipt.chmod(0o600)
-        run(*boot1, error=error, PRELOADED="1", PRIOR_RESET=prior, FAULT=fault, **frames(1, **reply))
+        result = run(*boot1, error=error, PRELOADED="1", PRIOR_RESET=prior, FAULT=fault, **frames(1, **reply))
         assert not receipt.exists()
+        # Any failure after reset release must put the DSP back into reset.
+        assert ("DSP reset re-asserted" in result.stdout) == released, result
+        assert ("DSP put back into reset" in result.stderr) == released, result
 
     reject("live DSP reset state", prior="2")
-    reject("reset release readback", "bad-reset-readback")
+    reject("reset release readback", "bad-reset-readback", released=True)
     reject("FS and VALID", "audio-active")
     reject("FPGA identity mismatch", "wrong-build")
     reject("one continuous SS0 message", "bufsiz")
-    reject("short or failed DSP transfer", "short-dsp")
-    reject("short or failed WDSP", "short-reply")
-    reject("no matching armed WDSP", "bad-crc")
-    reject("no matching armed WDSP", nonce=0x12345679)
-    reject("no matching armed WDSP", reply_core=4)
-    reject("no matching armed WDSP", flags=0)
-    reject("no matching armed WDSP", reserved=1)
+    reject("short or failed DSP transfer", "short-dsp", released=True)
+    reject("short or failed WDSP", "short-reply", released=True)
+    reject("no matching armed WDSP", "bad-crc", released=True)
+    reject("no matching armed WDSP", nonce=0x12345679, released=True)
+    reject("no matching armed WDSP", reply_core=4, released=True)
+    reject("no matching armed WDSP", flags=0, released=True)
+    reject("no matching armed WDSP", reserved=1, released=True)
     loader = bundle / "dsp1.ldr"
     wrong = (bundle / "dsp2.ldr").read_bytes()
     loader.write_bytes(wrong.ljust(loader.stat().st_size, b"\0"))  # Exercise hash, not stat.
     reject("SHA-256 mismatch: dsp1.ldr")
-    print("Mocked FPGA load and DSP1/4/2 qualification passed; all negative paths failed closed.")
+    print("Mocked pads, FPGA load, clocks, IO enable and DSP1/4/2 qualification passed;"
+          " all negative paths failed closed.")
 
 
 if __name__ == "__main__":

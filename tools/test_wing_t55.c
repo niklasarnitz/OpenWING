@@ -1,5 +1,5 @@
 /* Linux-only test double: exercise the actual CLI with real staged FPGA/LDR bytes.
- * Wrap open, ioctl, fopen and getrandom; never maps or opens hardware. */
+ * Wrap open, ioctl, fopen, getrandom, mmap and munmap; never maps or opens hardware. */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <fcntl.h>
@@ -11,16 +11,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 #include "spibone_uapi.h"
 
-enum { NONE, SS0, SS1, GPIO2, GPIO4, CDONE, CRESET };
+enum { NONE, SS0, SS1, GPIO2, GPIO4, CDONE, CRESET, MEM };
 static int kinds[1024];
 static bool released, no_cs;
 static unsigned offset, image_size, reset_bits;
 static FILE *reference;
 static bool offline_set, enabled;
-static unsigned booted_core;
+static unsigned booted_core, io_bits;
+static uint32_t iomuxc[0x1000 / 4];
 
 static bool fault(const char *name) {
     const char *value = getenv("FAULT");
@@ -51,6 +54,10 @@ int __wrap_open(const char *path, int flags, ...) {
     else if (!strcmp(path, "/dev/spibone0")) kind = SS1;
     else if (!strcmp(path, "/dev/gpiochip50")) kind = GPIO2;
     else if (!strcmp(path, "/dev/gpiochip51")) kind = GPIO4;
+    else if (!strcmp(path, "/dev/mem")) {
+        assert((flags & O_ACCMODE) == O_RDONLY);
+        kind = MEM;
+    }
     if (!kind) {
         assert(strncmp(path, "/dev/", 5));
         return __real_open(path, flags);
@@ -59,6 +66,45 @@ int __wrap_open(const char *path, int flags, ...) {
     assert(fd >= 0 && (size_t)fd < sizeof kinds / sizeof kinds[0]);
     kinds[fd] = kind;
     return fd;
+}
+
+/* The DT pad state: GPIO mux for CRESET/CDONE/STATUS/SS0/SS1, ECSPI2 ALT2 with input select 2. */
+static void fill_iomuxc(void) {
+    static const uint16_t gpio[][2] = {{0x124, 0x4f4}, {0x120, 0x4f0}, {0x1dc, 0x5ac}, {0x1d4, 0x5a4}};
+    static const uint16_t spi[][3] = {{0x13c, 0x50c, 0x7f4}, {0x140, 0x510, 0x7fc}, {0x1d8, 0x5a8, 0x7f8}};
+    for (unsigned i = 0; i < 4; ++i) {
+        iomuxc[gpio[i][0] / 4] = 5;
+        iomuxc[gpio[i][1] / 4] = gpio[i][0] == 0x120 ? 0x13008 : 0x1b0b0;
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        iomuxc[spi[i][0] / 4] = 2;
+        iomuxc[spi[i][1] / 4] = 0x1b0b0 | 0x40000; /* reserved bit 18 is masked */
+        iomuxc[spi[i][2] / 4] = 2;
+    }
+    iomuxc[0xfc / 4] = 0x15;
+    iomuxc[0x410 / 4] = 0x1b008;
+    if (fault("pad-cdone")) iomuxc[0xfc / 4] = 0x05; /* SION lost: CDONE reads the output latch */
+    if (fault("pad-miso")) iomuxc[0x7f8 / 4] = 0;
+}
+
+void *__real_mmap(void *, size_t, int, int, int, off_t);
+void *__wrap_mmap(void *addr, size_t size, int prot, int flags, int fd, off_t off) {
+    if (fd < 0 || kinds[fd] != MEM) return __real_mmap(addr, size, prot, flags, fd, off);
+    assert(prot == PROT_READ && size == sizeof iomuxc && off == 0x020e0000);
+    fill_iomuxc();
+    return iomuxc;
+}
+
+int __real_munmap(void *, size_t);
+int __wrap_munmap(void *addr, size_t size) {
+    return addr == iomuxc ? 0 : __real_munmap(addr, size);
+}
+
+/* Free-running fabric counters derived from the host's raw clock. */
+static uint32_t counter(double nominal, double ppm) {
+    struct timespec t;
+    assert(!clock_gettime(CLOCK_MONOTONIC_RAW, &t));
+    return (uint32_t)(uint64_t)((t.tv_sec + t.tv_nsec * 1e-9) * nominal * (1 + ppm * 1e-6));
 }
 
 FILE *__real_fopen(const char *, const char *);
@@ -75,8 +121,12 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
     void *arg = va_arg(va, void *);
     va_end(va);
     assert(fd >= 0 && (size_t)fd < sizeof kinds / sizeof kinds[0]);
-    assert(access("/run/omc-wing-fpga.json", F_OK) != 0);
     int kind = kinds[fd];
+    if (getenv("READ_ONLY"))  /* clocks: the receipt stays; only reads reach the hardware. */
+        assert(op == SPIBONE_IOC_PEEK || op == SPIBONE_IOC_GET_STATE || op == GPIO_V2_GET_LINEINFO_IOCTL ||
+               op == GPIO_V2_LINE_GET_VALUES_IOCTL ||
+               (op == GPIO_V2_GET_LINE_IOCTL && kind == GPIO4));
+    else assert(access("/run/omc-wing-fpga.json", F_OK) != 0);
     if (op == GPIO_V2_GET_LINEINFO_IOCTL) {
         struct gpio_v2_line_info *line = arg;
         if (kind == GPIO2 && line->offset == 17) strcpy(line->name, "T55_CRESET_N");
@@ -124,7 +174,15 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
         struct spibone_wb_xfer *reg = arg;
         const char *prior = getenv("PRIOR_RESET");
         unsigned previous = prior ? strtoul(prior, NULL, 10) : 0;
-        if (op == SPIBONE_IOC_POKE) {
+        if (op == SPIBONE_IOC_POKE && reg->addr == 0x1820) {
+            assert(reg->val <= 3 && !reset_bits);
+            io_bits = reg->val;
+            printf("IO enable %u\n", io_bits);
+        } else if (op == SPIBONE_IOC_POKE && reset_bits && reg->val == previous) {
+            assert(reg->addr == 0x1814);
+            puts("DSP reset re-asserted");
+            reset_bits = 0;
+        } else if (op == SPIBONE_IOC_POKE) {
             assert(reg->addr == 0x1814 && !reset_bits && !(reg->val & ~11u));
             assert((reg->val & previous) == previous);
             unsigned delta = reg->val ^ previous;
@@ -135,11 +193,16 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
             case 0x1800: reg->val = 0x57494e47; break;
             case 0x1804: reg->val = 0x20000; break;
             case 0x1808: reg->val = strtoul(getenv("TEST_BUILD_ID"), NULL, 10) ^ fault("wrong-build"); break;
-            case 0x180c: reg->val = 15; break;
+            case 0x180c: reg->val = fault("old-caps") ? 15 : 0x3f; break;
             case 0x1810: reg->val = !fault("not-ready"); break;
             case 0x1814: reg->val = reset_bits && !fault("bad-reset-readback") ? reset_bits : previous; break;
             case 0x1818: reg->val = 0; break;
             case 0x181c: reg->val = fault("audio-active"); break;
+            case 0x1820: reg->val = io_bits; break;
+            case 0x1824: reg->val = counter(49152000, 0); break;
+            case 0x1828: reg->val = counter(50000000, fault("slow-rmii") ? -800 : 0); break;
+            case 0x182c: reg->val = counter(12288000, 0); break;
+            case 0x1830: reg->val = fault("no-bclk") ? 7 : counter(24576000, 0); break;
             default: assert(!"unexpected WING CSR");
             }
         }

@@ -1,4 +1,4 @@
-/* Manual WING Compact T55 bring-up; never used from init. */
+/* Manual WING Compact T55 loader and bench checks; never used from init. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -15,6 +15,7 @@
 #include <sys/file.h>
 #include <sys/random.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/vfs.h>
@@ -31,12 +32,30 @@
 #define SS1 "/dev/spibone0"
 _Static_assert(SPIBONE_IOC_WING_ENABLE == _IOW(0xB5, 8, uint32_t), "incompatible WING SPIBone enable ioctl");
 
+#define IOMUXC_BASE 0x020e0000u
+#define CLOCK_LIMIT_PPM 500.0
+#define CLOCK_UNCERTAINTY_PPM 100.0
+
 struct input { const char *name; size_t size; const char *hash; };
+struct counter { const char *name; uint32_t addr, nominal_hz; };
 #include "wing-t55-bundle.h"
 
 static int changing_ctrl = -1;
+/* Armed while a DSP is out of reset but not yet qualified. */
+static int reset_ctrl = -1;
+static uint32_t reset_restore;
 static void require(bool ok, const char *what) {
     if (!ok) {
+        if (reset_ctrl >= 0) {
+            /* Put the DSP back into reset before going offline; offline alone leaves it running. */
+            struct spibone_wb_xfer reg = {.addr = RESET_RELEASE, .val = reset_restore};
+            int fd = reset_ctrl;
+            reset_ctrl = -1;
+            if (ioctl(fd, SPIBONE_IOC_POKE, &reg) || ioctl(fd, SPIBONE_IOC_PEEK, &reg) || reg.val != reset_restore)
+                fputs("wing-t55: could not put the DSP back into reset; power-cycle the console\n", stderr);
+            else
+                fputs("wing-t55: DSP put back into reset\n", stderr);
+        }
         uint32_t state = SPIBONE_STATE_OFFLINE;
         if (changing_ctrl >= 0 && ioctl(changing_ctrl, SPIBONE_IOC_SET_STATE, &state))
             fputs("wing-t55: could not restore offline state\n", stderr);
@@ -49,6 +68,19 @@ static void pause_ms(unsigned ms) {
     struct timespec remaining = {.tv_sec = ms / 1000, .tv_nsec = (ms % 1000) * 1000000L};
     while (nanosleep(&remaining, &remaining) < 0)
         require(errno == EINTR, "nanosleep failed");
+}
+
+static void pause_us(unsigned us) {
+    struct timespec remaining = {.tv_sec = us / 1000000, .tv_nsec = (us % 1000000) * 1000L};
+    while (nanosleep(&remaining, &remaining) < 0)
+        require(errno == EINTR, "nanosleep failed");
+}
+
+/* Not slewed by NTP: interval measurements use the raw oscillator. */
+static double now_s(void) {
+    struct timespec t;
+    require(!clock_gettime(CLOCK_MONOTONIC_RAW, &t), "CLOCK_MONOTONIC_RAW unavailable");
+    return t.tv_sec + t.tv_nsec * 1e-9;
 }
 
 static bool trusted_file(int fd, mode_t mode, off_t size) {
@@ -128,10 +160,11 @@ static int format_receipt(char *out, size_t capacity, unsigned mask) {
     return size;
 }
 
-static unsigned take_receipt(int run) {
+/* Mutating operations consume the receipt; read-only checks keep it. */
+static unsigned take_receipt(int run, bool consume) {
     char actual[384], expected[sizeof actual];
     int fd = openat(run, RECEIPT, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    clear_receipt(run); /* Absent before any mutating operation. */
+    if (consume) clear_receipt(run); /* Absent before any mutating operation. */
     ssize_t size = fd < 0 ? -1 : read(fd, actual, sizeof actual);
     if (size > 0 && trusted_file(fd, 0600, size)) {
         for (unsigned mask = 0; mask <= RESET_MASK; ++mask) {
@@ -242,10 +275,16 @@ static void load_fpga(int ctrl, int done, const uint8_t *bytes) {
     /* The SPI core owns both GPIO CS lines; NO_CS clocks the passive loader with neither selected. */
     spi_mode(config, SPI_MODE_0 | SPI_NO_CS);
     int reset = gpio_line("T55_CRESET_N", 17, true);
-    pause_ms(2);
-    require(!cdone(done), "CDONE did not go low with CRESET_N asserted");
+    /* Timestamped polls replace guesses: report how long CDONE takes to follow CRESET_N. */
+    double asserted = now_s(), low = -1;
+    while (now_s() - asserted < 0.002) {
+        if (low < 0 && !cdone(done)) low = now_s();
+        pause_us(50);
+    }
+    require(!cdone(done) && low >= 0, "CDONE did not go low with CRESET_N asserted");
     struct gpio_v2_line_values release = {.mask = 1, .bits = 1};
     require(!ioctl(reset, GPIO_V2_LINE_SET_VALUES_IOCTL, &release), "could not release CRESET_N");
+    double released = now_s();
     pause_ms(5);
     require(!cdone(done), "CDONE high before transfer; no trusted load");
     for (size_t offset = 0; offset < inputs[0].size;) {
@@ -254,8 +293,12 @@ static void load_fpga(int ctrl, int done, const uint8_t *bytes) {
         require(transfer(config, bytes + offset, NULL, len, SPI_HZ), "short or failed passive SPI upload");
         offset += len;
     }
-    for (unsigned i = 0; i < 100 && !cdone(done); ++i) pause_ms(1);
-    require(cdone(done), "CDONE did not assert after full passive SPI upload");
+    double sent = now_s(), high = -1;
+    while (now_s() - sent < 0.1 && (high = cdone(done) ? now_s() : -1) < 0) pause_us(50);
+    require(high >= 0 && cdone(done), "CDONE did not assert after full passive SPI upload");
+    printf("CDONE low %.3f ms after CRESET_N assert; high %.3f ms after the last configuration byte"
+           " (%.3f ms after CRESET_N release)\n",
+           (low - asserted) * 1e3, (high - sent) * 1e3, (high - released) * 1e3);
     spi_mode(config, SPI_MODE_0);
     close(config);
     close(reset);
@@ -319,6 +362,8 @@ static unsigned boot_dsp(int ctrl, int done, unsigned core, unsigned mask) {
     require(reset == mask, "live DSP reset state does not match the qualification mask");
     require(!(reset & bit), "selected DSP is no longer in reset; do not retry without a fresh load");
     require(cdone(done), "CDONE lost before DSP reset release");
+    reset_restore = reset;
+    reset_ctrl = ctrl;
     spibone(ctrl, true, RESET_RELEASE, reset | bit);
     require(spibone(ctrl, false, RESET_RELEASE, 0) == (reset | bit), "DSP reset release readback failed");
     pause_ms(10); /* Provisional 21489 reset-to-first-clock interval; qualify at the bench. */
@@ -330,49 +375,162 @@ static unsigned boot_dsp(int ctrl, int done, unsigned core, unsigned mask) {
     require(cdone(done) && qualify_dsp(dsp, core), "no matching armed WDSP v1 identity; reload before retrying");
     verify_identity(ctrl, done);
     require(check_safe(ctrl) == (mask | bit), "unsafe state after WDSP identity");
+    reset_ctrl = -1;
     close(dsp);
     free(frame);
     return mask | bit;
 }
 
+/* Expected IOMUXC state of the T55 link, from configs/imx6dl-wing-t55.dtsi
+ * and the fpgactrlgrp/ecspi2grp groups of imx6dl-wing-t55.dts. */
+static const struct pad {
+    const char *name;
+    uint16_t mux, pad, input;
+    uint8_t mode, select;
+    uint32_t config;
+} pads[] = {
+    {"CRESET_N EIM_A21", 0x124, 0x4f4, 0, 0x05, 0, 0x1b0b0},
+    {"CDONE DISP0_DAT5", 0x0fc, 0x410, 0, 0x15, 0, 0x1b008}, /* GPIO, SION */
+    {"STATUS EIM_A20", 0x120, 0x4f0, 0, 0x05, 0, 0x13008},
+    {"SCLK EIM_CS0", 0x13c, 0x50c, 0x7f4, 0x02, 2, 0x1b0b0},
+    {"MOSI EIM_CS1", 0x140, 0x510, 0x7fc, 0x02, 2, 0x1b0b0},
+    {"MISO EIM_OE", 0x1d8, 0x5a8, 0x7f8, 0x02, 2, 0x1b0b0},
+    {"SS0 EIM_RW", 0x1dc, 0x5ac, 0, 0x05, 0, 0x1b0b0},
+    {"SS1 EIM_LBA", 0x1d4, 0x5a4, 0, 0x05, 0, 0x1b0b0},
+};
+#define MUX_BITS 0x17u     /* MUX_MODE and SION */
+#define PAD_BITS 0x1f8f9u  /* HYS, PUS, PUE, PKE, ODE, SPEED, DSE, SRE */
+
+/* Read-only view of the IOMUXC; nothing is written. */
+static bool check_pads(void) {
+    int mem = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
+    require(mem >= 0, "/dev/mem unavailable (read-only IOMUXC check)");
+    const volatile uint32_t *iomuxc = mmap(NULL, 0x1000, PROT_READ, MAP_SHARED, mem, IOMUXC_BASE);
+    require(iomuxc != MAP_FAILED, "could not map IOMUXC read-only");
+    bool ok = true;
+    for (size_t i = 0; i < sizeof pads / sizeof pads[0]; ++i) {
+        const struct pad *p = &pads[i];
+        uint32_t mux = iomuxc[p->mux / 4] & MUX_BITS, pad = iomuxc[p->pad / 4] & PAD_BITS;
+        uint32_t select = p->input ? iomuxc[p->input / 4] & 7u : 0;
+        bool match = mux == p->mode && pad == p->config && select == p->select;
+        printf("%-18s mux 0x%02x pad 0x%05x", p->name, mux, pad);
+        if (p->input) printf(" select %u", select);
+        printf("  %s\n", match ? "ok" : "MISMATCH");
+        if (!match)
+            printf("%-18s expected mux 0x%02x pad 0x%05x select %u\n", "", p->mode, p->config, p->select);
+        ok = ok && match;
+    }
+    munmap((void *)iomuxc, 0x1000);
+    close(mem);
+    return ok;
+}
+
+/* Two reads ~1 s apart; each read is bracketed by raw timestamps so the SPI
+ * latency becomes an explicit uncertainty instead of hidden error. */
+static bool measure_clocks(int ctrl) {
+    enum { N = sizeof counters / sizeof counters[0] };
+    uint32_t first[N], second[N];
+    double t0[N][2], t1[N][2];
+    for (size_t i = 0; i < N; ++i) {
+        t0[i][0] = now_s();
+        first[i] = spibone(ctrl, false, counters[i].addr, 0);
+        t0[i][1] = now_s();
+    }
+    pause_ms(1000);
+    for (size_t i = 0; i < N; ++i) {
+        t1[i][0] = now_s();
+        second[i] = spibone(ctrl, false, counters[i].addr, 0);
+        t1[i][1] = now_s();
+    }
+    bool ok = true;
+    printf("%-10s %12s %14s %10s %10s\n", "clock", "nominal Hz", "measured Hz", "ppm", "+/- ppm");
+    for (size_t i = 0; i < N; ++i) {
+        double elapsed = (t1[i][0] + t1[i][1] - t0[i][0] - t0[i][1]) / 2;
+        double spread = (t0[i][1] - t0[i][0] + t1[i][1] - t1[i][0]) / 2 / elapsed * 1e6;
+        double hz = (uint32_t)(second[i] - first[i]) / elapsed;
+        double ppm = (hz / counters[i].nominal_hz - 1) * 1e6;
+        bool pass = ppm <= CLOCK_LIMIT_PPM && ppm >= -CLOCK_LIMIT_PPM && spread <= CLOCK_UNCERTAINTY_PPM;
+        printf("%-10s %12u %14.0f %10.1f %10.1f  %s\n", counters[i].name, counters[i].nominal_hz, hz, ppm, spread,
+               pass ? "PASS" : spread > CLOCK_UNCERTAINTY_PPM ? "FAIL (read latency too high)" : "FAIL");
+        ok = ok && pass;
+    }
+    printf("limits: |ppm| <= %.0f, read uncertainty <= %.0f ppm\n", CLOCK_LIMIT_PPM, CLOCK_UNCERTAINTY_PPM);
+    return ok;
+}
+
+static const char usage[] =
+    "usage: wing-t55 pads\n"
+    "       wing-t55 load --bench-muted --clocks-verified\n"
+    "       wing-t55 clocks\n"
+    "       wing-t55 io-enable {0|1|2|3}\n"
+    "       wing-t55 boot-dsp {1|2|4} --bench-muted";
+
 int main(int argc, char **argv) {
-    bool load = argc >= 2 && !strcmp(argv[1], "load");
+    const char *command = argc >= 2 ? argv[1] : "";
+    bool load = !strcmp(command, "load"), clocks = !strcmp(command, "clocks") && argc == 2;
+    bool pads_only = !strcmp(command, "pads") && argc == 2;
+    if (!strcmp(command, "help") || !strcmp(command, "--help")) {
+        puts(usage);
+        return EXIT_SUCCESS;
+    }
     if (load)
         require(argc == 4 && !strcmp(argv[2], "--bench-muted") && !strcmp(argv[3], "--clocks-verified"),
-                "load requires a muted bench and external CLK0/R2 and CLK5/M3 verified against the final FPGA clock design"
+                "load requires a bench without speakers and R2/M3 measured by the fabric-ID image"
                 "; acknowledge with --bench-muted --clocks-verified");
     unsigned core = 0;
-    if (argc == 4 && !strcmp(argv[1], "boot-dsp") && !strcmp(argv[3], "--bench-muted") &&
+    if (argc == 4 && !strcmp(command, "boot-dsp") && !strcmp(argv[3], "--bench-muted") &&
         strlen(argv[2]) == 1 && argv[2][0] >= '1' && argv[2][0] <= '4') core = argv[2][0] - '0';
+    int io = -1;
+    if (argc == 3 && !strcmp(command, "io-enable") && strlen(argv[2]) == 1 && argv[2][0] >= '0' &&
+        (unsigned)(argv[2][0] - '0') <= IO_ENABLE_MASK) io = argv[2][0] - '0';
     require(core != 3, "DSP3 blocked: no qualified reset, A9 must remain input");
-    require(load || core, "usage: wing-t55 load --bench-muted --clocks-verified"
-            " | boot-dsp {1|2|4} --bench-muted");
+    require(load || core || clocks || pads_only || io >= 0, usage);
     require(geteuid() == 0 && access("/etc/wing-t55", F_OK) == 0, "requires the T55 product image and root");
+    if (pads_only) {
+        require(check_pads(), "T55 pad mux differs from the device tree; do not load");
+        puts("T55 CRESET/CDONE/ECSPI2 pads match the device tree.");
+        return EXIT_SUCCESS;
+    }
     umask(077);
     int run = run_lock();
     unsigned mask = 0;
     if (load) clear_receipt(run);
-    else mask = take_receipt(run);
+    else mask = take_receipt(run, !clocks);
     free(read_input(1, 0));
     uint8_t *image = load ? read_input(0, 0) : NULL;
+    if (load) require(check_pads(), "T55 pad mux differs from the device tree; do not load");
     int done = gpio_line("T55_CDONE", 26, false);
     int ctrl = open(SS1, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
     require(ctrl >= 0, SS1);
-    changing_ctrl = ctrl;
+    if (!clocks) changing_ctrl = ctrl;
     if (load) {
         uint32_t state = SPIBONE_STATE_OFFLINE;
         require(!ioctl(ctrl, SPIBONE_IOC_SET_STATE, &state), "could not take SPIBone offline before reset");
         load_fpga(ctrl, done, image);
         free(image);
+    } else if (clocks) {
+        verify_identity(ctrl, done);
+        bool ok = measure_clocks(ctrl);
+        verify_identity(ctrl, done);
+        require(ok, "fabric clocks outside the limits");
+    } else if (io >= 0) {
+        /* Shared W9 PHY reset and Port B sync pads: driven only on request, after identity. */
+        verify_identity(ctrl, done);
+        check_safe(ctrl);
+        spibone(ctrl, true, IO_ENABLE, io);
+        require(spibone(ctrl, false, IO_ENABLE, 0) == (uint32_t)io, "IO enable readback failed");
     } else {
         verify_identity(ctrl, done);
         mask = boot_dsp(ctrl, done, core, mask);
     }
-    publish_receipt(run, mask);
+    if (!clocks) publish_receipt(run, mask);
     changing_ctrl = -1;
     close(ctrl);
     close(done);
     if (load) puts("T55 volatile load + identity verified; fabric receipt published (not audio readiness).");
+    if (io >= 0) printf("W9 PHY reset %s, Port B sync %s.\n", io & 1 ? "driven" : "tri-state",
+                        io & 2 ? "driven" : "tri-state");
+    if (clocks) puts("T55 fabric clocks within limits.");
     if (core) printf("DSP%u WDSP identity qualified; FS/VALID remain off.\n", core);
     return EXIT_SUCCESS;
 }
