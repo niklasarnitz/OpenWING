@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import re
 import shutil
 from pathlib import Path
 
@@ -32,6 +33,14 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def provenance_field(path, key, value=None):
+    """Return the single key=... line of a provenance file; check it if value is given."""
+    lines = [line for line in path.read_text().splitlines() if line.startswith(f"{key}=")]
+    if len(lines) != 1 or (value is not None and lines[0] != f"{key}={value}"):
+        raise ValueError(f"{path.name} must declare exactly one {key}={value if value is not None else '...'}")
+    return lines[0].split("=", 1)[1]
+
+
 def stage(dsp, output):
     output.mkdir()
     try:
@@ -45,14 +54,17 @@ def stage(dsp, output):
             if digest(output / name) != expected:
                 raise ValueError(f"DSP SHA-256 mismatch: {name}")
         shutil.copyfile(dsp / "provenance.txt", output / "dsp.provenance.txt")
-        lines = (output / "dsp.provenance.txt").read_text().splitlines()
         for key, value in PROVENANCE.items():
-            if [line for line in lines if line.startswith(f"{key}=")] != [f"{key}={value}"]:
-                raise ValueError(f"DSP provenance must declare exactly one {key}={value}")
+            provenance_field(output / "dsp.provenance.txt", key, value)
+        # The release manifest records which OpenAudioDSP commit built the loaders.
+        commit = provenance_field(output / "dsp.provenance.txt", "source_commit")
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ValueError("DSP provenance source_commit must be a full 40-digit commit")
         (output / "dsp.SHA256SUMS").write_text("\n".join(sums) + "\n")
     except Exception:
         shutil.rmtree(output)
         raise
+    return commit
 
 
 if __name__ == "__main__":
@@ -61,6 +73,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     try:
-        stage(args.dsp, args.output)
+        print(f"DSP loaders from OpenAudioDSP {stage(args.dsp, args.output)}")
     except (OSError, ValueError) as error:
         parser.exit(1, f"[error] WING DSP inputs: {error}\n")

@@ -82,16 +82,16 @@ Kommando und kein Firmware-Update als Recovery starten.
 ## Offline bauen, prüfen und wiederverwenden
 
 `bash tools/wing-t55-diag/build.sh [Archiv-Verzeichnis]` nutzt den vorhandenen
-Container `wing-usb-console-builder:trixie`, das private Packer-Submodul und
+Container `wing-t55-builder:trixie` (von `compile.sh`), das private Packer-Submodul und
 die drei SHA-gepinnten Archive aus `sources.sha256` (Standardcache:
-`build/linux-t55-recovery`). Der Container baut ohne Netz in einem separaten
+`build/linux-t55`). Der Container baut ohne Netz in einem separaten
 case-sensitiven Volume. Er schreibt nur unter `build/output-t55-diag/`, auch
 `wing-t55-diag.itb`, `wing-t55-diag-initramfs.cpio.gz`, `build-id` und
 `verification.log`. Prüfen aus der fertigen `.wingfw` und die PTY-Tests starten:
 
 ```sh
 docker run --rm --network none -v "$PWD:/src:ro" -w /src \
-  wing-usb-console-builder:trixie python3 -B tools/wing-t55-diag/verify.py \
+  wing-t55-builder:trixie python3 -B tools/wing-t55-diag/verify.py \
   build/output-t55-diag/wing-compact-t55-diag.wingfw
 python3 -B tools/wing-t55-diag/test_diag.py -v
 ```

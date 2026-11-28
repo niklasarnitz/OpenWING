@@ -3,8 +3,8 @@ set -euo pipefail
 export LC_ALL=C
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-image=${WING_DIAG_BUILDER:-wing-usb-console-builder:trixie}
-cache=${1:-$root/build/linux-t55-recovery}
+image=${WING_DIAG_BUILDER:-wing-t55-builder:trixie}
+cache=${1:-$root/build/linux-t55}
 out=$root/build/output-t55-diag
 mkdir -p "$out"
 # Linux's source tree needs a case-sensitive filesystem; use a disposable volume.

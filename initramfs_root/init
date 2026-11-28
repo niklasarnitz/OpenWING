@@ -6,9 +6,9 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
 mount -t proc proc /proc 2>/dev/null || true
 mount -t sysfs sysfs /sys 2>/dev/null || true
 mount -t tmpfs tmpfs /tmp 2>/dev/null || true
-mkdir -p /dev/pts /etc/dropbear /root/.ssh
+mkdir -p /dev/pts
 mount -t devpts devpts /dev/pts 2>/dev/null || true
-chmod 700 /root /root/.ssh 2>/dev/null || true
+chmod 700 /root 2>/dev/null || true
 
 # Try to redirect stdin/stdout/stderr to /dev/console or fallback to /dev/ttymxc1
 if [ -c /dev/console ]; then
@@ -17,15 +17,11 @@ elif [ -c /dev/ttymxc1 ]; then
     exec 0</dev/ttymxc1 1>/dev/ttymxc1 2>/dev/ttymxc1
 fi
 
-echo "Wing USB console Linux booted"
+echo "OpenWING T55 Linux booted"
 
-if [ -x /usr/bin/openwing-ui ] || [ -f /etc/wing-t55-bringup ]; then
-    mkdir -p /run
-    mount -t tmpfs -o mode=0755,nosuid,nodev,noexec tmpfs /run || echo "T55: /run unavailable; manual bring-up disabled."
-    echo "T55: no automatic FPGA load, DSP boot, OMC or SSH."
-elif [ -f /etc/wing-t55-recovery ]; then
-    echo "T55 recovery only: no FPGA load or probe, DSP boot, OMC start or SSH."
-fi
+mkdir -p /run
+mount -t tmpfs -o mode=0755,nosuid,nodev,noexec tmpfs /run || echo "T55: /run unavailable; wing-t55 and OMC disabled."
+echo "T55: no automatic FPGA load, DSP boot or OMC start. See 'wing-t55 help'."
 
 # Synchronize system clock from hardware RTC (SNVS LP)
 if [ -e /dev/rtc0 ] || [ -e /dev/rtc ]; then
@@ -35,41 +31,31 @@ fi
 echo "Bringing up PNLC before starting the USB console..."
 /usr/bin/wing-panel-init
 
-# The UI image owns tty1; USB and hardware serial gettys stay available.
-if [ -c /dev/tty1 ] && [ ! -x /usr/bin/openwing-ui ]; then
-    (
-        while true; do
-            setsid getty -L -n -l /bin/sh 0 tty1 linux
-            sleep 1
-        done
-    ) &
-fi
-
+# The UI owns tty1; the USB and hardware serial gettys stay available.
 # Panel init has closed UART4. A missing PNLC must not prevent UI startup.
-if [ -x /usr/bin/openwing-ui ]; then
-    if [ -x /usr/bin/wing-touch-uinput ]; then
-        (
-            umask 077
-            mkdir -p /run/openwing-ui || exit 1
-            exec /usr/bin/wing-touch-uinput -s /run/openwing-ui/touch
-        ) </dev/null >/tmp/wing-touch-uinput.log 2>&1 &
+(
+    umask 077
+    mkdir -p /run/openwing-ui || exit 1
+    exec /usr/bin/wing-touch-uinput -s /run/openwing-ui/touch
+) </dev/null >/tmp/wing-touch-uinput.log 2>&1 &
+# The UI talks OSC to OMC on loopback. OMC is not started here: run
+# 'omc --wing-t55-loaded /run/omc-wing-fpga.json --wing-t55-run' after
+# 'wing-t55 load', or 'omc --wing-t55-ui-offline' without the FPGA.
+(
+    if ! ifconfig lo 127.0.0.1 up; then
+        echo 'Failed to enable loopback; UI not started.'
+        exit 1
     fi
-    (
-        if ! ifconfig lo 127.0.0.1 up; then
-            echo 'Failed to enable loopback; UI not started.'
-            exit 1
-        fi
-        umask 077
-        mkdir -p /run/openwing-ui || exit 1
-        export OPENWING_DATA_DIR=/tmp/openwing-data SLINT_SCALE_FACTOR=1
-        for i in 1 2 3 4 5 6 7 8 9 10; do
-            [ -c /dev/dri/renderD128 ] && [ -c /dev/fb0 ] && break
-            sleep 1
-        done
-        /usr/bin/openwing-ui --osc 127.0.0.1
-        echo "UI exited ($?); see serial diagnostics."
-    ) </dev/null >/tmp/openwing-ui.log 2>&1 &
-fi
+    umask 077
+    mkdir -p /run/openwing-ui || exit 1
+    export OPENWING_DATA_DIR=/tmp/openwing-data SLINT_SCALE_FACTOR=1
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        [ -c /dev/dri/renderD128 ] && [ -c /dev/fb0 ] && break
+        sleep 1
+    done
+    /usr/bin/openwing-ui --osc 127.0.0.1
+    echo "UI exited ($?); see serial diagnostics."
+) </dev/null >/tmp/openwing-ui.log 2>&1 &
 
 # Start a getty on the hardware serial port (ttymxc1) if it exists.
 if [ -c /dev/ttymxc1 ]; then
@@ -126,18 +112,6 @@ if [ -d /sys/class/net/lan1 ] || [ -d /sys/class/net/lan2 ]; then
             udhcpc -b -i "$iface"
         fi
     done
-fi
-
-if [ ! -f /etc/wing-t55-bringup ] && [ ! -f /etc/wing-t55-recovery ] && [ -x /usr/sbin/dropbear ]; then
-    echo "Starting Dropbear SSH on port 22 (supervisor managed)..."
-    echo "WARNING: root SSH permits blank-password login in this experimental initramfs."
-    chmod 600 /etc/dropbear/dropbear_ed25519_host_key 2>/dev/null || true
-    (
-        while true; do
-            /usr/sbin/dropbear -F -R -B -p 22 -K 10 -I 120 2>/dev/null
-            sleep 1
-        done
-    ) &
 fi
 
 # Wait for background services (gettys, udhcpc, panel init) so PID 1 doesn't exit

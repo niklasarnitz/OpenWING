@@ -25,7 +25,7 @@ def main():
     # Regular dummy glob entries; all open/ioctl calls for these are wrapped.
     for core in (50, 51):
         Path(f"/dev/gpiochip{core}").touch(exist_ok=False)
-    Path("/etc/wing-t55-bringup").touch(exist_ok=False)
+    Path("/etc/wing-t55").touch(exist_ok=False)
     receipt = Path("/run/omc-wing-fpga.json")
     load = ("load", "--bench-muted", "--clocks-verified")
     boot1 = ("boot-dsp", "1", "--bench-muted")

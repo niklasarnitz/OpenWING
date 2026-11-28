@@ -347,7 +347,7 @@ int main(int argc, char **argv) {
     require(core != 3, "DSP3 blocked: no qualified reset, A9 must remain input");
     require(load || core, "usage: wing-t55 load --bench-muted --clocks-verified"
             " | boot-dsp {1|2|4} --bench-muted");
-    require(geteuid() == 0 && access("/etc/wing-t55-bringup", F_OK) == 0, "requires manual T55 bring-up image and root");
+    require(geteuid() == 0 && access("/etc/wing-t55", F_OK) == 0, "requires the T55 product image and root");
     umask(077);
     int run = run_lock();
     unsigned mask = 0;

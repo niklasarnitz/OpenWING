@@ -1,75 +1,90 @@
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from stage_wing_t55 import DSP_BOARD_PROFILE_SHA256
-from wing_spibone_header import generate
+import stage_wing_dsp
+import stage_wing_t55
+from stage_wing_dsp import DSP_BOARD_PROFILE_SHA256
+
+FIXTURE = Path(__file__).with_name("testdata") / "t55-fpga"
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 class T55StagingTest(unittest.TestCase):
+    """Staging of the product bundle with fixture DSP pins and a stubbed driver checkout."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.fpga, self.dsp, self.omc, self.output = (
-            self.root / name for name in ("fpga", "dsp", "omc", "staged")
+        self.fpga, self.dsp, self.omc, self.ui, self.output = (
+            self.root / name for name in ("fpga", "dsp", "omc", "ui", "staged")
         )
-        for directory in (self.fpga, self.dsp, self.omc):
+        shutil.copytree(FIXTURE, self.fpga)
+        for directory in (self.dsp, self.omc, self.ui):
             directory.mkdir()
         self.image = bytes(range(250)) + b"not a header\x00\xff"
         (self.fpga / "wing-fpga.hex.bin").write_bytes(self.image)
-        self.manifest = {
-            "schema_version": 1,
-            "target": "wing-compact-t55f484",
-            "abi_version": 65536,
-            "build_id": 305419896,
-            "feature_flags": 3,
-            "bitstream": {
-                "file": "wing-fpga.hex.bin",
-                "format": "efinity-passive-spi-1x-hex-bin",
-                "sha256": hashlib.sha256(self.image).hexdigest(),
-            },
-        }
+        self.manifest = json.loads((FIXTURE / "manifest.json").read_text())
+        self.manifest["bitstream"]["sha256"] = sha(self.image)
         self.dsp_images = {f"dsp{i}.ldr": b"\x00\xff" + bytes([i]) for i in range(1, 5)}
-        self.make_payload(self.dsp, self.dsp_images)
-        self.dsp_provenance = "target=ADSP-21489\nboot=spi-slave\nformat=raw-binary\n"
-        (self.dsp / "provenance.txt").write_text(self.dsp_provenance)
-        self.make_payload(self.omc, {"omc": b"synthetic fixture, not an ARM executable"})
+        self.make_payload(self.dsp, self.dsp_images, "".join(
+            f"{key}={value}\n" for key, value in {**stage_wing_dsp.PROVENANCE, "source_commit": COMMIT}.items()))
+        shutil.copyfile(FIXTURE / "dsp_board_profile.json", self.dsp / "dsp_board_profile.json")
+        omc = b"synthetic fixture, not an ARM executable"
+        self.make_payload(self.omc, {"omc": omc}, "".join(f"{key}={value}\n" for key, value in {
+            "target": "TARGET_WING", "transport": "spibone", "spibone_uapi_sha256": stage_wing_t55.SPIBONE_UAPI_SHA256,
+            "dsp_board_profile_sha256": DSP_BOARD_PROFILE_SHA256, "omc_sha256": sha(omc),
+            "source_commit": COMMIT}.items()))
+        ui = b"synthetic UI fixture"
+        self.make_payload(self.ui, {"openwing-ui": ui}, f"target={stage_wing_t55.UI_TARGET}\n"
+                          f"openwing_ui_sha256={sha(ui)}\nsource_commit={COMMIT}\n")
+        pins = mock.patch.dict(stage_wing_dsp.LOADERS, {name: sha(data) for name, data in self.dsp_images.items()})
+        pins.start()
+        self.addCleanup(pins.stop)
+        driver = mock.patch.object(stage_wing_t55, "stage_driver", self.fake_driver)
+        driver.start()
+        self.addCleanup(driver.stop)
 
-    def make_payload(self, directory, files):
+    def fake_driver(self, manifest, source, output):
+        (output / "spibone.provenance.txt").write_text(f"source_commit={COMMIT}\n")
+
+    def make_payload(self, directory, files, provenance):
         for name, data in files.items():
             (directory / name).write_bytes(data)
-        (directory / "SHA256SUMS").write_text("".join(
-            f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files.items()
-        ))
-        (directory / "provenance.txt").write_text("test fixture\n")
+        (directory / "SHA256SUMS").write_text("".join(f"{sha(data)}  {name}\n" for name, data in files.items()))
+        (directory / "provenance.txt").write_text(provenance)
 
-    def run_stage(self, *options):
+    def stage(self):
         (self.fpga / "manifest.json").write_text(json.dumps(self.manifest))
-        return subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("stage_wing_t55.py")),
-             self.fpga, self.dsp, self.omc, self.output, *(options or ("--recovery",))],
-            capture_output=True, text=True,
-        )
+        stage_wing_t55.stage(self.fpga, self.dsp, self.omc, self.ui, self.output, self.root / "unused")
 
     def assert_rejected(self, message):
-        result = self.run_stage()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(message, result.stderr)
+        with self.assertRaisesRegex(ValueError, message):
+            self.stage()
         self.assertFalse(self.output.exists())
 
-    def test_stages_the_original_image_and_four_distinct_dsp_streams(self):
-        result = self.run_stage()
-        self.assertEqual(result.returncode, 0, result.stderr)
+    def test_stages_fpga_dsp_omc_and_ui_byte_for_byte(self):
+        self.stage()
         self.assertEqual((self.output / "wing-fpga.hex.bin").read_bytes(), self.image)
         for name, data in self.dsp_images.items():
             self.assertEqual((self.output / name).read_bytes(), data)
-        self.assertEqual((self.output / "manifest.json").read_bytes(),
-                         (self.fpga / "manifest.json").read_bytes())
+        for name in ("omc", "openwing-ui", "csr.csv", "software/include/generated/csr.h"):
+            self.assertTrue((self.output / name).is_file(), name)
+        listed = {line.split("  ", 1)[1] for line in (self.output / "SHA256SUMS").read_text().splitlines()}
+        self.assertIn("openwing-ui", listed)
+        self.assertIn("dsp.provenance.txt", listed)
 
     def test_rejects_manifest_for_different_bytes_with_same_basename(self):
         (self.fpga / "wing-fpga.hex.bin").write_bytes(self.image[::-1])
@@ -79,48 +94,25 @@ class T55StagingTest(unittest.TestCase):
         self.manifest["bitstream"]["format"] = "bit"
         self.assert_rejected("in raw Efinity passive SPI 1x format")
 
-    def test_recovery_rejects_the_spibone_schema(self):
-        self.manifest.update(schema_version=2, target="wing-compact-t55f484-fork", abi_version=0x20000)
-        self.assert_rejected("schema 1 / ABI 1")
-
-    def test_spibone_rejects_an_aes50_manifest_for_physical_port_a(self):
-        self.manifest.update(benchmark_only=False, num_aes50_ports=1, channels={"sources": [{"aes50": "A"}]})
-        (self.fpga / "manifest.json").write_text(json.dumps(self.manifest))
-        with self.assertRaisesRegex(ValueError, "physical AES50 port B"):
-            generate(self.fpga)
-
-    def test_spibone_rejects_channels_outside_the_shared_profile(self):
-        channels = [{"dsp": 1}, {"dsp": 1}, {"aes50": "B"}]
-        self.manifest.update(benchmark_only=False, num_aes50_ports=1,
-                             channels={"sources": channels, "destinations": channels})
-        (self.fpga / "manifest.json").write_text(json.dumps(self.manifest))
-        (self.fpga / "dsp_board_profile.json").write_text('{"dsp":[{"id":1,"slots_used":1}]}')
-        with self.assertRaisesRegex(ValueError, "pinned SHARC profile slots"):
-            generate(self.fpga)
-
-    def test_spibone_rejects_a_stale_fabric_clock_in_the_manifest(self):
-        channels = [{"dsp": 1}, {"aes50": "B"}]
-        audio = {"bclk_hz": 24_576_000}
-        self.manifest.update(
-            benchmark_only=False, num_aes50_ports=1,
-            channels={"sources": channels, "destinations": channels}, audio=audio,
-            transport={"device": "/dev/spibone0", "compatible": "openmixer,wing-spibone", "chip_select": 1,
-                       "mode": 0, "max_hz": 2_000_000, "protocol": "litex-spibone-burst", "address_unit": "byte"},
-            fabric_clock_hz=98_304_000, rmii_clock_hz=50_000_000,
-        )
-        (self.fpga / "manifest.json").write_text(json.dumps(self.manifest))
-        (self.fpga / "dsp_board_profile.json").write_text(json.dumps({**audio, "dsp": [{"id": 1, "slots_used": 1}]}))
-        (self.fpga / "csr.csv").write_text("constant,config_clock_frequency,49152000,,\n")
-        with self.assertRaisesRegex(ValueError, "generated fabric clock"):
-            generate(self.fpga)
+    def test_rejects_the_retired_schema_1_manifest(self):
+        self.manifest.update(schema_version=1, target="wing-compact-t55f484", abi_version=0x10000)
+        self.assert_rejected("schema 2 / ABI 2")
 
     def test_rejects_missing_dsp3(self):
         (self.dsp / "dsp3.ldr").unlink()
-        self.assert_rejected("missing or empty input:")
+        with self.assertRaises(OSError):
+            self.stage()
+        self.assertFalse(self.output.exists())
 
-    def test_rejects_a_checksummed_bundle_from_the_21371_loader(self):
-        (self.dsp / "provenance.txt").write_text(self.dsp_provenance.replace("21489", "21371"))
-        self.assert_rejected("DSP provenance must declare exactly one target=ADSP-21489")
+    def test_rejects_a_bundle_from_the_21371_loader(self):
+        provenance = self.dsp / "provenance.txt"
+        provenance.write_text(provenance.read_text().replace("21489", "21371"))
+        self.assert_rejected("exactly one target=ADSP-21489")
+
+    def test_rejects_dsp_loaders_without_a_source_commit(self):
+        provenance = self.dsp / "provenance.txt"
+        provenance.write_text(provenance.read_text().replace(f"source_commit={COMMIT}\n", ""))
+        self.assert_rejected("exactly one source_commit")
 
     def test_rejects_swapped_dsps_and_tampered_omc(self):
         (self.dsp / "dsp2.ldr").write_bytes(self.dsp_images["dsp4.ldr"])
@@ -128,6 +120,56 @@ class T55StagingTest(unittest.TestCase):
         (self.dsp / "dsp2.ldr").write_bytes(self.dsp_images["dsp2.ldr"])
         (self.omc / "omc").write_bytes(b"wrong OMC")
         self.assert_rejected("SHA-256 mismatch:")
+
+    def test_rejects_a_ui_built_for_another_target(self):
+        provenance = self.ui / "provenance.txt"
+        provenance.write_text(provenance.read_text().replace("armv7", "aarch64"))
+        self.assert_rejected("exactly one target=armv7")
+
+    def test_release_manifest_pins_every_component(self):
+        self.stage()
+        out = self.root / "out"
+        out.mkdir()
+        names = ("wing.wingfw", "u-boot.imx", "u-boot.config", "zImage", "kernel.config", "wing.dtb", "initramfs")
+        for name in names:
+            (out / name).write_bytes(name.encode())
+        result = subprocess.run([
+            sys.executable, str(Path(__file__).with_name("wing_release_manifest.py")), self.output, out / "release.json",
+            *(arg for flag, name in zip(("--wingfw", "--uboot-imx", "--uboot-config", "--kernel", "--kernel-config",
+                                         "--dtb", "--initramfs"), names) for arg in (flag, out / name)),
+            "--uboot-version", "2024.01", "--linux-version", "6.6.30",
+            "--openwing-commit", COMMIT, "--openwing-dirty", "false",
+        ], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        release = json.loads((out / "release.json").read_text())
+        self.assertEqual(release["dsp"]["files"]["dsp3.ldr"], sha(self.dsp_images["dsp3.ldr"]))
+        self.assertEqual(release["fpga"]["files"]["wing-fpga.hex.bin"], sha(self.image))
+        self.assertEqual(release["fpga"]["source_commit"], self.manifest["source_commit"])
+        for part in ("dsp", "omc", "ui", "spibone_driver"):
+            self.assertEqual(release[part]["source_commit"], COMMIT, part)
+        self.assertEqual(release["kernel"]["dtb_sha256"], sha(b"wing.dtb"))
+
+
+@unittest.skipUnless(os.environ.get("OPENAUDIOFPGA_DIR"), "set OPENAUDIOFPGA_DIR to a WING OpenAudioFPGA checkout")
+class T55DriverTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.output = Path(temp.name) / "bundle"
+        self.output.mkdir()
+        self.source = Path(os.environ["OPENAUDIOFPGA_DIR"])
+        self.head = subprocess.check_output(["git", "-C", self.source, "rev-parse", "HEAD"], text=True).strip()
+
+    def test_copies_the_driver_of_the_fpga_build_commit(self):
+        stage_wing_t55.stage_driver({"source_commit": self.head, "source_dirty": False}, self.source, self.output)
+        provenance = (self.output / "spibone.provenance.txt").read_text()
+        self.assertIn(f"source_commit={self.head}", provenance)
+
+    def test_rejects_an_fpga_image_from_another_or_dirty_commit(self):
+        for manifest in ({"source_commit": "0" * 40, "source_dirty": False},
+                         {"source_commit": self.head, "source_dirty": True}):
+            with self.assertRaisesRegex(ValueError, "clean OpenAudioFPGA"):
+                stage_wing_t55.stage_driver(manifest, self.source, self.output)
 
 
 if __name__ == "__main__":
