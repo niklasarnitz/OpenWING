@@ -448,22 +448,12 @@ echo "[build] System Tools"
 
 "${CROSS_COMPILE}gcc" -Os -static -Wall -Wextra -o "${ROOTFS_DIR}/usr/bin/wing-sysconfig" "${ROOT_DIR}/software/wing-system-tools/wing-sysconfig.c"
 "${CROSS_COMPILE}gcc" -Os -static -Wall -Wextra -o "${ROOTFS_DIR}/usr/bin/wing-panel-init" "${ROOT_DIR}/software/wing-system-tools/wing-panel-init.c"
-if [[ "${WING_PROFILE:-legacy}" == legacy ]]; then
-    "${CROSS_COMPILE}gcc" -Os -static -Wall -Wextra -o "${ROOTFS_DIR}/usr/bin/wing-fpga-dsp-tool" "${ROOT_DIR}/software/wing-system-tools/wing-fpga-dsp-tool.c"
-fi
 
 echo "[build] Audio Tools"
 
 if [[ "${WING_PROFILE:-legacy}" == t55-spibone ]]; then
     "${CROSS_COMPILE}gcc" -Os -static -Wall -Wextra -I"${PAYLOAD_DIR}" -I"${PAYLOAD_DIR}/spibone" \
         -o "${ROOTFS_DIR}/usr/bin/wing-t55" "${ROOT_DIR}/software/wing-system-tools/wing-t55.c"
-else
-    "${CROSS_COMPILE}gcc" -Os -static -Wall -Wextra -o "${ROOTFS_DIR}/usr/bin/wing-audio-clock" "${ROOT_DIR}/software/wing-audio-clock/wing-audio-clock.c"
-fi
-
-echo "[build] Delevopment Tools"
-if [[ "${WING_PROFILE:-legacy}" == legacy ]]; then
-    "${CROSS_COMPILE}gcc" -Os -static -Wall -Wextra -o "${ROOTFS_DIR}/usr/bin/test_all_pins" "${ROOT_DIR}/tools/fpga-pin-monitor/test_all_pins.c"
 fi
 
 ###################################################################################

@@ -18,10 +18,6 @@ software/libvncserver/
 software/libartnet/
 fpga/AES50/
 
-# FPGA
-fpga/wing-fpga/outflow/
-fpga/wing-fpga/work_*
-
 
 # initramfs
 initramfs_root/bin
