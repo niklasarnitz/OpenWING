@@ -1,0 +1,2741 @@
+{
+  "schema_version": 2,
+  "target": "wing-compact-t55f484-fork",
+  "device": "T55F484",
+  "toolchain": "Efinity 2026.1.132",
+  "abi_version": 131072,
+  "magic": 1464421959,
+  "build_id": 4133256551,
+  "source_sha256": "f65c7d67c727a584dbab28a6b753059a447f259f29481fab2a5ed927db6d1e1d",
+  "source_commit": "a2ea88a41630f8ea16d1ea06a295028c5e4a482b",
+  "source_dirty": false,
+  "feature_flags": 63,
+  "num_inputs": 768,
+  "num_outputs": 768,
+  "num_aes50_ports": 1,
+  "aes50_ports": [
+    {
+      "port": "B",
+      "rx": 48,
+      "tx": 48
+    }
+  ],
+  "benchmark_only": false,
+  "audio_data_width": 32,
+  "board_qualification": "required-before-dsp-fs",
+  "fabric_clock_hz": 49152000,
+  "rmii_clock_hz": 50000000,
+  "registers": [
+    {
+      "name": "wing_magic",
+      "offset": 6144,
+      "width": 32,
+      "access": "RO",
+      "value": 1464421959
+    },
+    {
+      "name": "wing_abi_version",
+      "offset": 6148,
+      "width": 32,
+      "access": "RO",
+      "value": 131072
+    },
+    {
+      "name": "wing_build_id",
+      "offset": 6152,
+      "width": 32,
+      "access": "RO",
+      "value": 4133256551
+    },
+    {
+      "name": "wing_capabilities",
+      "offset": 6156,
+      "width": 32,
+      "access": "RO",
+      "value": 63
+    },
+    {
+      "name": "wing_status",
+      "offset": 6160,
+      "width": 32,
+      "access": "RO",
+      "bits": {
+        "ready": 0,
+        "aes50_b_link": 2
+      }
+    },
+    {
+      "name": "wing_dsp_reset_release",
+      "offset": 6164,
+      "width": 32,
+      "access": "RW",
+      "reset": 0,
+      "write_mask": 11
+    },
+    {
+      "name": "wing_dsp_audio_enable",
+      "offset": 6168,
+      "width": 32,
+      "access": "RW",
+      "reset": 0,
+      "write_mask": 15
+    },
+    {
+      "name": "wing_dsp_audio_valid",
+      "offset": 6172,
+      "width": 32,
+      "access": "RW",
+      "reset": 0,
+      "write_mask": 15
+    },
+    {
+      "name": "wing_io_enable",
+      "offset": 6176,
+      "width": 32,
+      "access": "RW",
+      "bits": {
+        "phy_ab_reset_oe": 0,
+        "sync_b_oe": 1
+      },
+      "reset": 0,
+      "write_mask": 3
+    },
+    {
+      "name": "wing_clk_audio_count",
+      "offset": 6180,
+      "width": 32,
+      "access": "RO",
+      "nominal_hz": 49152000
+    },
+    {
+      "name": "wing_clk_rmii_count",
+      "offset": 6184,
+      "width": 32,
+      "access": "RO",
+      "nominal_hz": 50000000
+    },
+    {
+      "name": "wing_dsp_clkin_count",
+      "offset": 6188,
+      "width": 32,
+      "access": "RO",
+      "nominal_hz": 12288000
+    },
+    {
+      "name": "wing_dsp_bclk_count",
+      "offset": 6192,
+      "width": 32,
+      "access": "RO",
+      "nominal_hz": 24576000
+    }
+  ],
+  "routing": {
+    "base": 2147483648,
+    "count": 768,
+    "stride": 4,
+    "selector_width": 10,
+    "off": 0
+  },
+  "transport": {
+    "device": "/dev/spibone0",
+    "compatible": "openmixer,wing-spibone",
+    "chip_select": 1,
+    "mode": 0,
+    "max_hz": 2000000,
+    "protocol": "litex-spibone-burst",
+    "address_unit": "byte"
+  },
+  "csr_sha256": {
+    "csr.csv": "cafede043b187aa4a603d8ff7a1a100c1ac43bd1af1094915029a668fe0f6acd",
+    "csr.json": "e14e05b671065bf64b4c5027be5fcd1a0d740c471fa4a487a4a6061015a6edfe",
+    "software/include/generated/csr.h": "14b7c001dc99e3a8bd5c7b55d51a7121d1fbf488eb6426a7a86f805d05268090"
+  },
+  "bitstream": {
+    "file": "wing-fpga.hex.bin",
+    "format": "efinity-passive-spi-1x-hex-bin"
+  },
+  "audio": {
+    "profile": "wing-trion-stock-directions-tdm16-v1",
+    "sample_rate_hz": 48000,
+    "slots": 16,
+    "audio_data_width": 32,
+    "word_format": "signed Q4.28",
+    "bclk_hz": 24576000,
+    "clkin_hz": 12288000,
+    "fs_delay_bits": 1,
+    "clock_role": "fpga-master"
+  },
+  "dsp_board_profile_sha256": "3b29934cdc1c704de69b6b028bc71387ab7c50cb74e811fb35ca0f64664a3e9d",
+  "unavailable_dsp": [
+    {
+      "dsp": 3,
+      "reason": "no qualified reset control"
+    }
+  ],
+  "channels": {
+    "sources": [
+      {
+        "id": 1,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 0,
+        "slot_id": 0,
+        "dai": 1
+      },
+      {
+        "id": 2,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 1,
+        "slot_id": 1,
+        "dai": 1
+      },
+      {
+        "id": 3,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 2,
+        "slot_id": 2,
+        "dai": 1
+      },
+      {
+        "id": 4,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 3,
+        "slot_id": 3,
+        "dai": 1
+      },
+      {
+        "id": 5,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 4,
+        "slot_id": 4,
+        "dai": 1
+      },
+      {
+        "id": 6,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 5,
+        "slot_id": 5,
+        "dai": 1
+      },
+      {
+        "id": 7,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 6,
+        "slot_id": 6,
+        "dai": 1
+      },
+      {
+        "id": 8,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 7,
+        "slot_id": 7,
+        "dai": 1
+      },
+      {
+        "id": 9,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 8,
+        "slot_id": 8,
+        "dai": 1
+      },
+      {
+        "id": 10,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 9,
+        "slot_id": 9,
+        "dai": 1
+      },
+      {
+        "id": 11,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 10,
+        "slot_id": 10,
+        "dai": 1
+      },
+      {
+        "id": 12,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 11,
+        "slot_id": 11,
+        "dai": 1
+      },
+      {
+        "id": 13,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 12,
+        "slot_id": 12,
+        "dai": 1
+      },
+      {
+        "id": 14,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 13,
+        "slot_id": 13,
+        "dai": 1
+      },
+      {
+        "id": 15,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 14,
+        "slot_id": 14,
+        "dai": 1
+      },
+      {
+        "id": 16,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 15,
+        "slot_id": 15,
+        "dai": 1
+      },
+      {
+        "id": 17,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 0,
+        "slot_id": 16,
+        "dai": 17
+      },
+      {
+        "id": 18,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 1,
+        "slot_id": 17,
+        "dai": 17
+      },
+      {
+        "id": 19,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 2,
+        "slot_id": 18,
+        "dai": 17
+      },
+      {
+        "id": 20,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 3,
+        "slot_id": 19,
+        "dai": 17
+      },
+      {
+        "id": 21,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 4,
+        "slot_id": 20,
+        "dai": 17
+      },
+      {
+        "id": 22,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 5,
+        "slot_id": 21,
+        "dai": 17
+      },
+      {
+        "id": 23,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 6,
+        "slot_id": 22,
+        "dai": 17
+      },
+      {
+        "id": 24,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 7,
+        "slot_id": 23,
+        "dai": 17
+      },
+      {
+        "id": 25,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 8,
+        "slot_id": 24,
+        "dai": 17
+      },
+      {
+        "id": 26,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 9,
+        "slot_id": 25,
+        "dai": 17
+      },
+      {
+        "id": 27,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 10,
+        "slot_id": 26,
+        "dai": 17
+      },
+      {
+        "id": 28,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 11,
+        "slot_id": 27,
+        "dai": 17
+      },
+      {
+        "id": 29,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 12,
+        "slot_id": 28,
+        "dai": 17
+      },
+      {
+        "id": 30,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 13,
+        "slot_id": 29,
+        "dai": 17
+      },
+      {
+        "id": 31,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 14,
+        "slot_id": 30,
+        "dai": 17
+      },
+      {
+        "id": 32,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 15,
+        "slot_id": 31,
+        "dai": 17
+      },
+      {
+        "id": 33,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 0,
+        "slot_id": 32,
+        "dai": 16
+      },
+      {
+        "id": 34,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 1,
+        "slot_id": 33,
+        "dai": 16
+      },
+      {
+        "id": 35,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 2,
+        "slot_id": 34,
+        "dai": 16
+      },
+      {
+        "id": 36,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 3,
+        "slot_id": 35,
+        "dai": 16
+      },
+      {
+        "id": 37,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 4,
+        "slot_id": 36,
+        "dai": 16
+      },
+      {
+        "id": 38,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 5,
+        "slot_id": 37,
+        "dai": 16
+      },
+      {
+        "id": 39,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 6,
+        "slot_id": 38,
+        "dai": 16
+      },
+      {
+        "id": 40,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 7,
+        "slot_id": 39,
+        "dai": 16
+      },
+      {
+        "id": 41,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 8,
+        "slot_id": 40,
+        "dai": 16
+      },
+      {
+        "id": 42,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 9,
+        "slot_id": 41,
+        "dai": 16
+      },
+      {
+        "id": 43,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 10,
+        "slot_id": 42,
+        "dai": 16
+      },
+      {
+        "id": 44,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 11,
+        "slot_id": 43,
+        "dai": 16
+      },
+      {
+        "id": 45,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 12,
+        "slot_id": 44,
+        "dai": 16
+      },
+      {
+        "id": 46,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 13,
+        "slot_id": 45,
+        "dai": 16
+      },
+      {
+        "id": 47,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 14,
+        "slot_id": 46,
+        "dai": 16
+      },
+      {
+        "id": 48,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 15,
+        "slot_id": 47,
+        "dai": 16
+      },
+      {
+        "id": 49,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 0,
+        "slot_id": 48,
+        "dai": 12
+      },
+      {
+        "id": 50,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 1,
+        "slot_id": 49,
+        "dai": 12
+      },
+      {
+        "id": 51,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 2,
+        "slot_id": 50,
+        "dai": 12
+      },
+      {
+        "id": 52,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 3,
+        "slot_id": 51,
+        "dai": 12
+      },
+      {
+        "id": 53,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 4,
+        "slot_id": 52,
+        "dai": 12
+      },
+      {
+        "id": 54,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 5,
+        "slot_id": 53,
+        "dai": 12
+      },
+      {
+        "id": 55,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 6,
+        "slot_id": 54,
+        "dai": 12
+      },
+      {
+        "id": 56,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 7,
+        "slot_id": 55,
+        "dai": 12
+      },
+      {
+        "id": 57,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 8,
+        "slot_id": 56,
+        "dai": 12
+      },
+      {
+        "id": 58,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 9,
+        "slot_id": 57,
+        "dai": 12
+      },
+      {
+        "id": 59,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 10,
+        "slot_id": 58,
+        "dai": 12
+      },
+      {
+        "id": 60,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 11,
+        "slot_id": 59,
+        "dai": 12
+      },
+      {
+        "id": 61,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 12,
+        "slot_id": 60,
+        "dai": 12
+      },
+      {
+        "id": 62,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 13,
+        "slot_id": 61,
+        "dai": 12
+      },
+      {
+        "id": 63,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 14,
+        "slot_id": 62,
+        "dai": 12
+      },
+      {
+        "id": 64,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 15,
+        "slot_id": 63,
+        "dai": 12
+      },
+      {
+        "id": 105,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 0,
+        "slot_id": 0,
+        "dai": 7
+      },
+      {
+        "id": 106,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 1,
+        "slot_id": 1,
+        "dai": 7
+      },
+      {
+        "id": 107,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 2,
+        "slot_id": 2,
+        "dai": 7
+      },
+      {
+        "id": 108,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 3,
+        "slot_id": 3,
+        "dai": 7
+      },
+      {
+        "id": 109,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 4,
+        "slot_id": 4,
+        "dai": 7
+      },
+      {
+        "id": 110,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 5,
+        "slot_id": 5,
+        "dai": 7
+      },
+      {
+        "id": 111,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 6,
+        "slot_id": 6,
+        "dai": 7
+      },
+      {
+        "id": 112,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 7,
+        "slot_id": 7,
+        "dai": 7
+      },
+      {
+        "id": 113,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 8,
+        "slot_id": 8,
+        "dai": 7
+      },
+      {
+        "id": 114,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 9,
+        "slot_id": 9,
+        "dai": 7
+      },
+      {
+        "id": 115,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 10,
+        "slot_id": 10,
+        "dai": 7
+      },
+      {
+        "id": 116,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 11,
+        "slot_id": 11,
+        "dai": 7
+      },
+      {
+        "id": 117,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 12,
+        "slot_id": 12,
+        "dai": 7
+      },
+      {
+        "id": 118,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 13,
+        "slot_id": 13,
+        "dai": 7
+      },
+      {
+        "id": 119,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 14,
+        "slot_id": 14,
+        "dai": 7
+      },
+      {
+        "id": 120,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 15,
+        "slot_id": 15,
+        "dai": 7
+      },
+      {
+        "id": 121,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 0,
+        "slot_id": 16,
+        "dai": 13
+      },
+      {
+        "id": 122,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 1,
+        "slot_id": 17,
+        "dai": 13
+      },
+      {
+        "id": 123,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 2,
+        "slot_id": 18,
+        "dai": 13
+      },
+      {
+        "id": 124,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 3,
+        "slot_id": 19,
+        "dai": 13
+      },
+      {
+        "id": 125,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 4,
+        "slot_id": 20,
+        "dai": 13
+      },
+      {
+        "id": 126,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 5,
+        "slot_id": 21,
+        "dai": 13
+      },
+      {
+        "id": 127,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 6,
+        "slot_id": 22,
+        "dai": 13
+      },
+      {
+        "id": 128,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 7,
+        "slot_id": 23,
+        "dai": 13
+      },
+      {
+        "id": 129,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 8,
+        "slot_id": 24,
+        "dai": 13
+      },
+      {
+        "id": 130,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 9,
+        "slot_id": 25,
+        "dai": 13
+      },
+      {
+        "id": 131,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 10,
+        "slot_id": 26,
+        "dai": 13
+      },
+      {
+        "id": 132,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 11,
+        "slot_id": 27,
+        "dai": 13
+      },
+      {
+        "id": 133,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 12,
+        "slot_id": 28,
+        "dai": 13
+      },
+      {
+        "id": 134,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 13,
+        "slot_id": 29,
+        "dai": 13
+      },
+      {
+        "id": 135,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 14,
+        "slot_id": 30,
+        "dai": 13
+      },
+      {
+        "id": 136,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 15,
+        "slot_id": 31,
+        "dai": 13
+      },
+      {
+        "id": 137,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 0,
+        "slot_id": 32,
+        "dai": 19
+      },
+      {
+        "id": 138,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 1,
+        "slot_id": 33,
+        "dai": 19
+      },
+      {
+        "id": 139,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 2,
+        "slot_id": 34,
+        "dai": 19
+      },
+      {
+        "id": 140,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 3,
+        "slot_id": 35,
+        "dai": 19
+      },
+      {
+        "id": 141,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 4,
+        "slot_id": 36,
+        "dai": 19
+      },
+      {
+        "id": 142,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 5,
+        "slot_id": 37,
+        "dai": 19
+      },
+      {
+        "id": 143,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 6,
+        "slot_id": 38,
+        "dai": 19
+      },
+      {
+        "id": 144,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 7,
+        "slot_id": 39,
+        "dai": 19
+      },
+      {
+        "id": 145,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 8,
+        "slot_id": 40,
+        "dai": 19
+      },
+      {
+        "id": 146,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 9,
+        "slot_id": 41,
+        "dai": 19
+      },
+      {
+        "id": 147,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 10,
+        "slot_id": 42,
+        "dai": 19
+      },
+      {
+        "id": 148,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 11,
+        "slot_id": 43,
+        "dai": 19
+      },
+      {
+        "id": 149,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 12,
+        "slot_id": 44,
+        "dai": 19
+      },
+      {
+        "id": 150,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 13,
+        "slot_id": 45,
+        "dai": 19
+      },
+      {
+        "id": 151,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 14,
+        "slot_id": 46,
+        "dai": 19
+      },
+      {
+        "id": 152,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 15,
+        "slot_id": 47,
+        "dai": 19
+      },
+      {
+        "id": 153,
+        "dsp": 2,
+        "lane": 3,
+        "slot": 0,
+        "slot_id": 48,
+        "dai": 1
+      },
+      {
+        "id": 154,
+        "dsp": 2,
+        "lane": 3,
+        "slot": 1,
+        "slot_id": 49,
+        "dai": 1
+      },
+      {
+        "id": 309,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 0,
+        "slot_id": 0,
+        "dai": 20
+      },
+      {
+        "id": 310,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 1,
+        "slot_id": 1,
+        "dai": 20
+      },
+      {
+        "id": 311,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 2,
+        "slot_id": 2,
+        "dai": 20
+      },
+      {
+        "id": 312,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 3,
+        "slot_id": 3,
+        "dai": 20
+      },
+      {
+        "id": 313,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 4,
+        "slot_id": 4,
+        "dai": 20
+      },
+      {
+        "id": 314,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 5,
+        "slot_id": 5,
+        "dai": 20
+      },
+      {
+        "id": 315,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 6,
+        "slot_id": 6,
+        "dai": 20
+      },
+      {
+        "id": 316,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 7,
+        "slot_id": 7,
+        "dai": 20
+      },
+      {
+        "id": 317,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 8,
+        "slot_id": 8,
+        "dai": 20
+      },
+      {
+        "id": 318,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 9,
+        "slot_id": 9,
+        "dai": 20
+      },
+      {
+        "id": 319,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 10,
+        "slot_id": 10,
+        "dai": 20
+      },
+      {
+        "id": 320,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 11,
+        "slot_id": 11,
+        "dai": 20
+      },
+      {
+        "id": 321,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 12,
+        "slot_id": 12,
+        "dai": 20
+      },
+      {
+        "id": 322,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 13,
+        "slot_id": 13,
+        "dai": 20
+      },
+      {
+        "id": 323,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 14,
+        "slot_id": 14,
+        "dai": 20
+      },
+      {
+        "id": 324,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 15,
+        "slot_id": 15,
+        "dai": 20
+      },
+      {
+        "id": 373,
+        "aes50": "B",
+        "channel": 1
+      },
+      {
+        "id": 374,
+        "aes50": "B",
+        "channel": 2
+      },
+      {
+        "id": 375,
+        "aes50": "B",
+        "channel": 3
+      },
+      {
+        "id": 376,
+        "aes50": "B",
+        "channel": 4
+      },
+      {
+        "id": 377,
+        "aes50": "B",
+        "channel": 5
+      },
+      {
+        "id": 378,
+        "aes50": "B",
+        "channel": 6
+      },
+      {
+        "id": 379,
+        "aes50": "B",
+        "channel": 7
+      },
+      {
+        "id": 380,
+        "aes50": "B",
+        "channel": 8
+      },
+      {
+        "id": 381,
+        "aes50": "B",
+        "channel": 9
+      },
+      {
+        "id": 382,
+        "aes50": "B",
+        "channel": 10
+      },
+      {
+        "id": 383,
+        "aes50": "B",
+        "channel": 11
+      },
+      {
+        "id": 384,
+        "aes50": "B",
+        "channel": 12
+      },
+      {
+        "id": 385,
+        "aes50": "B",
+        "channel": 13
+      },
+      {
+        "id": 386,
+        "aes50": "B",
+        "channel": 14
+      },
+      {
+        "id": 387,
+        "aes50": "B",
+        "channel": 15
+      },
+      {
+        "id": 388,
+        "aes50": "B",
+        "channel": 16
+      },
+      {
+        "id": 389,
+        "aes50": "B",
+        "channel": 17
+      },
+      {
+        "id": 390,
+        "aes50": "B",
+        "channel": 18
+      },
+      {
+        "id": 391,
+        "aes50": "B",
+        "channel": 19
+      },
+      {
+        "id": 392,
+        "aes50": "B",
+        "channel": 20
+      },
+      {
+        "id": 393,
+        "aes50": "B",
+        "channel": 21
+      },
+      {
+        "id": 394,
+        "aes50": "B",
+        "channel": 22
+      },
+      {
+        "id": 395,
+        "aes50": "B",
+        "channel": 23
+      },
+      {
+        "id": 396,
+        "aes50": "B",
+        "channel": 24
+      },
+      {
+        "id": 397,
+        "aes50": "B",
+        "channel": 25
+      },
+      {
+        "id": 398,
+        "aes50": "B",
+        "channel": 26
+      },
+      {
+        "id": 399,
+        "aes50": "B",
+        "channel": 27
+      },
+      {
+        "id": 400,
+        "aes50": "B",
+        "channel": 28
+      },
+      {
+        "id": 401,
+        "aes50": "B",
+        "channel": 29
+      },
+      {
+        "id": 402,
+        "aes50": "B",
+        "channel": 30
+      },
+      {
+        "id": 403,
+        "aes50": "B",
+        "channel": 31
+      },
+      {
+        "id": 404,
+        "aes50": "B",
+        "channel": 32
+      },
+      {
+        "id": 405,
+        "aes50": "B",
+        "channel": 33
+      },
+      {
+        "id": 406,
+        "aes50": "B",
+        "channel": 34
+      },
+      {
+        "id": 407,
+        "aes50": "B",
+        "channel": 35
+      },
+      {
+        "id": 408,
+        "aes50": "B",
+        "channel": 36
+      },
+      {
+        "id": 409,
+        "aes50": "B",
+        "channel": 37
+      },
+      {
+        "id": 410,
+        "aes50": "B",
+        "channel": 38
+      },
+      {
+        "id": 411,
+        "aes50": "B",
+        "channel": 39
+      },
+      {
+        "id": 412,
+        "aes50": "B",
+        "channel": 40
+      },
+      {
+        "id": 413,
+        "aes50": "B",
+        "channel": 41
+      },
+      {
+        "id": 414,
+        "aes50": "B",
+        "channel": 42
+      },
+      {
+        "id": 415,
+        "aes50": "B",
+        "channel": 43
+      },
+      {
+        "id": 416,
+        "aes50": "B",
+        "channel": 44
+      },
+      {
+        "id": 417,
+        "aes50": "B",
+        "channel": 45
+      },
+      {
+        "id": 418,
+        "aes50": "B",
+        "channel": 46
+      },
+      {
+        "id": 419,
+        "aes50": "B",
+        "channel": 47
+      },
+      {
+        "id": 420,
+        "aes50": "B",
+        "channel": 48
+      }
+    ],
+    "destinations": [
+      {
+        "id": 0,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 0,
+        "slot_id": 0,
+        "dai": 7
+      },
+      {
+        "id": 1,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 1,
+        "slot_id": 1,
+        "dai": 7
+      },
+      {
+        "id": 2,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 2,
+        "slot_id": 2,
+        "dai": 7
+      },
+      {
+        "id": 3,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 3,
+        "slot_id": 3,
+        "dai": 7
+      },
+      {
+        "id": 4,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 4,
+        "slot_id": 4,
+        "dai": 7
+      },
+      {
+        "id": 5,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 5,
+        "slot_id": 5,
+        "dai": 7
+      },
+      {
+        "id": 6,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 6,
+        "slot_id": 6,
+        "dai": 7
+      },
+      {
+        "id": 7,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 7,
+        "slot_id": 7,
+        "dai": 7
+      },
+      {
+        "id": 8,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 8,
+        "slot_id": 8,
+        "dai": 7
+      },
+      {
+        "id": 9,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 9,
+        "slot_id": 9,
+        "dai": 7
+      },
+      {
+        "id": 10,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 10,
+        "slot_id": 10,
+        "dai": 7
+      },
+      {
+        "id": 11,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 11,
+        "slot_id": 11,
+        "dai": 7
+      },
+      {
+        "id": 12,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 12,
+        "slot_id": 12,
+        "dai": 7
+      },
+      {
+        "id": 13,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 13,
+        "slot_id": 13,
+        "dai": 7
+      },
+      {
+        "id": 14,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 14,
+        "slot_id": 14,
+        "dai": 7
+      },
+      {
+        "id": 15,
+        "dsp": 1,
+        "lane": 0,
+        "slot": 15,
+        "slot_id": 15,
+        "dai": 7
+      },
+      {
+        "id": 16,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 0,
+        "slot_id": 16,
+        "dai": 13
+      },
+      {
+        "id": 17,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 1,
+        "slot_id": 17,
+        "dai": 13
+      },
+      {
+        "id": 18,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 2,
+        "slot_id": 18,
+        "dai": 13
+      },
+      {
+        "id": 19,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 3,
+        "slot_id": 19,
+        "dai": 13
+      },
+      {
+        "id": 20,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 4,
+        "slot_id": 20,
+        "dai": 13
+      },
+      {
+        "id": 21,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 5,
+        "slot_id": 21,
+        "dai": 13
+      },
+      {
+        "id": 22,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 6,
+        "slot_id": 22,
+        "dai": 13
+      },
+      {
+        "id": 23,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 7,
+        "slot_id": 23,
+        "dai": 13
+      },
+      {
+        "id": 24,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 8,
+        "slot_id": 24,
+        "dai": 13
+      },
+      {
+        "id": 25,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 9,
+        "slot_id": 25,
+        "dai": 13
+      },
+      {
+        "id": 26,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 10,
+        "slot_id": 26,
+        "dai": 13
+      },
+      {
+        "id": 27,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 11,
+        "slot_id": 27,
+        "dai": 13
+      },
+      {
+        "id": 28,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 12,
+        "slot_id": 28,
+        "dai": 13
+      },
+      {
+        "id": 29,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 13,
+        "slot_id": 29,
+        "dai": 13
+      },
+      {
+        "id": 30,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 14,
+        "slot_id": 30,
+        "dai": 13
+      },
+      {
+        "id": 31,
+        "dsp": 1,
+        "lane": 1,
+        "slot": 15,
+        "slot_id": 31,
+        "dai": 13
+      },
+      {
+        "id": 32,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 0,
+        "slot_id": 32,
+        "dai": 19
+      },
+      {
+        "id": 33,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 1,
+        "slot_id": 33,
+        "dai": 19
+      },
+      {
+        "id": 34,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 2,
+        "slot_id": 34,
+        "dai": 19
+      },
+      {
+        "id": 35,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 3,
+        "slot_id": 35,
+        "dai": 19
+      },
+      {
+        "id": 36,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 4,
+        "slot_id": 36,
+        "dai": 19
+      },
+      {
+        "id": 37,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 5,
+        "slot_id": 37,
+        "dai": 19
+      },
+      {
+        "id": 38,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 6,
+        "slot_id": 38,
+        "dai": 19
+      },
+      {
+        "id": 39,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 7,
+        "slot_id": 39,
+        "dai": 19
+      },
+      {
+        "id": 40,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 8,
+        "slot_id": 40,
+        "dai": 19
+      },
+      {
+        "id": 41,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 9,
+        "slot_id": 41,
+        "dai": 19
+      },
+      {
+        "id": 42,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 10,
+        "slot_id": 42,
+        "dai": 19
+      },
+      {
+        "id": 43,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 11,
+        "slot_id": 43,
+        "dai": 19
+      },
+      {
+        "id": 44,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 12,
+        "slot_id": 44,
+        "dai": 19
+      },
+      {
+        "id": 45,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 13,
+        "slot_id": 45,
+        "dai": 19
+      },
+      {
+        "id": 46,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 14,
+        "slot_id": 46,
+        "dai": 19
+      },
+      {
+        "id": 47,
+        "dsp": 1,
+        "lane": 2,
+        "slot": 15,
+        "slot_id": 47,
+        "dai": 19
+      },
+      {
+        "id": 48,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 0,
+        "slot_id": 48,
+        "dai": 2
+      },
+      {
+        "id": 49,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 1,
+        "slot_id": 49,
+        "dai": 2
+      },
+      {
+        "id": 50,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 2,
+        "slot_id": 50,
+        "dai": 2
+      },
+      {
+        "id": 51,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 3,
+        "slot_id": 51,
+        "dai": 2
+      },
+      {
+        "id": 52,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 4,
+        "slot_id": 52,
+        "dai": 2
+      },
+      {
+        "id": 53,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 5,
+        "slot_id": 53,
+        "dai": 2
+      },
+      {
+        "id": 54,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 6,
+        "slot_id": 54,
+        "dai": 2
+      },
+      {
+        "id": 55,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 7,
+        "slot_id": 55,
+        "dai": 2
+      },
+      {
+        "id": 56,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 8,
+        "slot_id": 56,
+        "dai": 2
+      },
+      {
+        "id": 57,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 9,
+        "slot_id": 57,
+        "dai": 2
+      },
+      {
+        "id": 58,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 10,
+        "slot_id": 58,
+        "dai": 2
+      },
+      {
+        "id": 59,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 11,
+        "slot_id": 59,
+        "dai": 2
+      },
+      {
+        "id": 60,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 12,
+        "slot_id": 60,
+        "dai": 2
+      },
+      {
+        "id": 61,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 13,
+        "slot_id": 61,
+        "dai": 2
+      },
+      {
+        "id": 62,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 14,
+        "slot_id": 62,
+        "dai": 2
+      },
+      {
+        "id": 63,
+        "dsp": 1,
+        "lane": 3,
+        "slot": 15,
+        "slot_id": 63,
+        "dai": 2
+      },
+      {
+        "id": 104,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 0,
+        "slot_id": 0,
+        "dai": 17
+      },
+      {
+        "id": 105,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 1,
+        "slot_id": 1,
+        "dai": 17
+      },
+      {
+        "id": 106,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 2,
+        "slot_id": 2,
+        "dai": 17
+      },
+      {
+        "id": 107,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 3,
+        "slot_id": 3,
+        "dai": 17
+      },
+      {
+        "id": 108,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 4,
+        "slot_id": 4,
+        "dai": 17
+      },
+      {
+        "id": 109,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 5,
+        "slot_id": 5,
+        "dai": 17
+      },
+      {
+        "id": 110,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 6,
+        "slot_id": 6,
+        "dai": 17
+      },
+      {
+        "id": 111,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 7,
+        "slot_id": 7,
+        "dai": 17
+      },
+      {
+        "id": 112,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 8,
+        "slot_id": 8,
+        "dai": 17
+      },
+      {
+        "id": 113,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 9,
+        "slot_id": 9,
+        "dai": 17
+      },
+      {
+        "id": 114,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 10,
+        "slot_id": 10,
+        "dai": 17
+      },
+      {
+        "id": 115,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 11,
+        "slot_id": 11,
+        "dai": 17
+      },
+      {
+        "id": 116,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 12,
+        "slot_id": 12,
+        "dai": 17
+      },
+      {
+        "id": 117,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 13,
+        "slot_id": 13,
+        "dai": 17
+      },
+      {
+        "id": 118,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 14,
+        "slot_id": 14,
+        "dai": 17
+      },
+      {
+        "id": 119,
+        "dsp": 2,
+        "lane": 0,
+        "slot": 15,
+        "slot_id": 15,
+        "dai": 17
+      },
+      {
+        "id": 120,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 0,
+        "slot_id": 16,
+        "dai": 16
+      },
+      {
+        "id": 121,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 1,
+        "slot_id": 17,
+        "dai": 16
+      },
+      {
+        "id": 122,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 2,
+        "slot_id": 18,
+        "dai": 16
+      },
+      {
+        "id": 123,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 3,
+        "slot_id": 19,
+        "dai": 16
+      },
+      {
+        "id": 124,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 4,
+        "slot_id": 20,
+        "dai": 16
+      },
+      {
+        "id": 125,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 5,
+        "slot_id": 21,
+        "dai": 16
+      },
+      {
+        "id": 126,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 6,
+        "slot_id": 22,
+        "dai": 16
+      },
+      {
+        "id": 127,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 7,
+        "slot_id": 23,
+        "dai": 16
+      },
+      {
+        "id": 128,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 8,
+        "slot_id": 24,
+        "dai": 16
+      },
+      {
+        "id": 129,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 9,
+        "slot_id": 25,
+        "dai": 16
+      },
+      {
+        "id": 130,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 10,
+        "slot_id": 26,
+        "dai": 16
+      },
+      {
+        "id": 131,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 11,
+        "slot_id": 27,
+        "dai": 16
+      },
+      {
+        "id": 132,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 12,
+        "slot_id": 28,
+        "dai": 16
+      },
+      {
+        "id": 133,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 13,
+        "slot_id": 29,
+        "dai": 16
+      },
+      {
+        "id": 134,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 14,
+        "slot_id": 30,
+        "dai": 16
+      },
+      {
+        "id": 135,
+        "dsp": 2,
+        "lane": 1,
+        "slot": 15,
+        "slot_id": 31,
+        "dai": 16
+      },
+      {
+        "id": 136,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 0,
+        "slot_id": 32,
+        "dai": 12
+      },
+      {
+        "id": 137,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 1,
+        "slot_id": 33,
+        "dai": 12
+      },
+      {
+        "id": 138,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 2,
+        "slot_id": 34,
+        "dai": 12
+      },
+      {
+        "id": 139,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 3,
+        "slot_id": 35,
+        "dai": 12
+      },
+      {
+        "id": 140,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 4,
+        "slot_id": 36,
+        "dai": 12
+      },
+      {
+        "id": 141,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 5,
+        "slot_id": 37,
+        "dai": 12
+      },
+      {
+        "id": 142,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 6,
+        "slot_id": 38,
+        "dai": 12
+      },
+      {
+        "id": 143,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 7,
+        "slot_id": 39,
+        "dai": 12
+      },
+      {
+        "id": 144,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 8,
+        "slot_id": 40,
+        "dai": 12
+      },
+      {
+        "id": 145,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 9,
+        "slot_id": 41,
+        "dai": 12
+      },
+      {
+        "id": 146,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 10,
+        "slot_id": 42,
+        "dai": 12
+      },
+      {
+        "id": 147,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 11,
+        "slot_id": 43,
+        "dai": 12
+      },
+      {
+        "id": 148,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 12,
+        "slot_id": 44,
+        "dai": 12
+      },
+      {
+        "id": 149,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 13,
+        "slot_id": 45,
+        "dai": 12
+      },
+      {
+        "id": 150,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 14,
+        "slot_id": 46,
+        "dai": 12
+      },
+      {
+        "id": 151,
+        "dsp": 2,
+        "lane": 2,
+        "slot": 15,
+        "slot_id": 47,
+        "dai": 12
+      },
+      {
+        "id": 152,
+        "dsp": 2,
+        "lane": 3,
+        "slot": 0,
+        "slot_id": 48,
+        "dai": 15
+      },
+      {
+        "id": 153,
+        "dsp": 2,
+        "lane": 3,
+        "slot": 1,
+        "slot_id": 49,
+        "dai": 15
+      },
+      {
+        "id": 308,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 0,
+        "slot_id": 0,
+        "dai": 17
+      },
+      {
+        "id": 309,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 1,
+        "slot_id": 1,
+        "dai": 17
+      },
+      {
+        "id": 310,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 2,
+        "slot_id": 2,
+        "dai": 17
+      },
+      {
+        "id": 311,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 3,
+        "slot_id": 3,
+        "dai": 17
+      },
+      {
+        "id": 312,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 4,
+        "slot_id": 4,
+        "dai": 17
+      },
+      {
+        "id": 313,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 5,
+        "slot_id": 5,
+        "dai": 17
+      },
+      {
+        "id": 314,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 6,
+        "slot_id": 6,
+        "dai": 17
+      },
+      {
+        "id": 315,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 7,
+        "slot_id": 7,
+        "dai": 17
+      },
+      {
+        "id": 316,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 8,
+        "slot_id": 8,
+        "dai": 17
+      },
+      {
+        "id": 317,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 9,
+        "slot_id": 9,
+        "dai": 17
+      },
+      {
+        "id": 318,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 10,
+        "slot_id": 10,
+        "dai": 17
+      },
+      {
+        "id": 319,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 11,
+        "slot_id": 11,
+        "dai": 17
+      },
+      {
+        "id": 320,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 12,
+        "slot_id": 12,
+        "dai": 17
+      },
+      {
+        "id": 321,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 13,
+        "slot_id": 13,
+        "dai": 17
+      },
+      {
+        "id": 322,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 14,
+        "slot_id": 14,
+        "dai": 17
+      },
+      {
+        "id": 323,
+        "dsp": 4,
+        "lane": 0,
+        "slot": 15,
+        "slot_id": 15,
+        "dai": 17
+      },
+      {
+        "id": 372,
+        "aes50": "B",
+        "channel": 1
+      },
+      {
+        "id": 373,
+        "aes50": "B",
+        "channel": 2
+      },
+      {
+        "id": 374,
+        "aes50": "B",
+        "channel": 3
+      },
+      {
+        "id": 375,
+        "aes50": "B",
+        "channel": 4
+      },
+      {
+        "id": 376,
+        "aes50": "B",
+        "channel": 5
+      },
+      {
+        "id": 377,
+        "aes50": "B",
+        "channel": 6
+      },
+      {
+        "id": 378,
+        "aes50": "B",
+        "channel": 7
+      },
+      {
+        "id": 379,
+        "aes50": "B",
+        "channel": 8
+      },
+      {
+        "id": 380,
+        "aes50": "B",
+        "channel": 9
+      },
+      {
+        "id": 381,
+        "aes50": "B",
+        "channel": 10
+      },
+      {
+        "id": 382,
+        "aes50": "B",
+        "channel": 11
+      },
+      {
+        "id": 383,
+        "aes50": "B",
+        "channel": 12
+      },
+      {
+        "id": 384,
+        "aes50": "B",
+        "channel": 13
+      },
+      {
+        "id": 385,
+        "aes50": "B",
+        "channel": 14
+      },
+      {
+        "id": 386,
+        "aes50": "B",
+        "channel": 15
+      },
+      {
+        "id": 387,
+        "aes50": "B",
+        "channel": 16
+      },
+      {
+        "id": 388,
+        "aes50": "B",
+        "channel": 17
+      },
+      {
+        "id": 389,
+        "aes50": "B",
+        "channel": 18
+      },
+      {
+        "id": 390,
+        "aes50": "B",
+        "channel": 19
+      },
+      {
+        "id": 391,
+        "aes50": "B",
+        "channel": 20
+      },
+      {
+        "id": 392,
+        "aes50": "B",
+        "channel": 21
+      },
+      {
+        "id": 393,
+        "aes50": "B",
+        "channel": 22
+      },
+      {
+        "id": 394,
+        "aes50": "B",
+        "channel": 23
+      },
+      {
+        "id": 395,
+        "aes50": "B",
+        "channel": 24
+      },
+      {
+        "id": 396,
+        "aes50": "B",
+        "channel": 25
+      },
+      {
+        "id": 397,
+        "aes50": "B",
+        "channel": 26
+      },
+      {
+        "id": 398,
+        "aes50": "B",
+        "channel": 27
+      },
+      {
+        "id": 399,
+        "aes50": "B",
+        "channel": 28
+      },
+      {
+        "id": 400,
+        "aes50": "B",
+        "channel": 29
+      },
+      {
+        "id": 401,
+        "aes50": "B",
+        "channel": 30
+      },
+      {
+        "id": 402,
+        "aes50": "B",
+        "channel": 31
+      },
+      {
+        "id": 403,
+        "aes50": "B",
+        "channel": 32
+      },
+      {
+        "id": 404,
+        "aes50": "B",
+        "channel": 33
+      },
+      {
+        "id": 405,
+        "aes50": "B",
+        "channel": 34
+      },
+      {
+        "id": 406,
+        "aes50": "B",
+        "channel": 35
+      },
+      {
+        "id": 407,
+        "aes50": "B",
+        "channel": 36
+      },
+      {
+        "id": 408,
+        "aes50": "B",
+        "channel": 37
+      },
+      {
+        "id": 409,
+        "aes50": "B",
+        "channel": 38
+      },
+      {
+        "id": 410,
+        "aes50": "B",
+        "channel": 39
+      },
+      {
+        "id": 411,
+        "aes50": "B",
+        "channel": 40
+      },
+      {
+        "id": 412,
+        "aes50": "B",
+        "channel": 41
+      },
+      {
+        "id": 413,
+        "aes50": "B",
+        "channel": 42
+      },
+      {
+        "id": 414,
+        "aes50": "B",
+        "channel": 43
+      },
+      {
+        "id": 415,
+        "aes50": "B",
+        "channel": 44
+      },
+      {
+        "id": 416,
+        "aes50": "B",
+        "channel": 45
+      },
+      {
+        "id": 417,
+        "aes50": "B",
+        "channel": 46
+      },
+      {
+        "id": 418,
+        "aes50": "B",
+        "channel": 47
+      },
+      {
+        "id": 419,
+        "aes50": "B",
+        "channel": 48
+      }
+    ]
+  }
+}

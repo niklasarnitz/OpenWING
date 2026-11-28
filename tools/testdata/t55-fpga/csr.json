@@ -1,0 +1,143 @@
+{
+    "csr_bases": {
+        "ctrl": 0,
+        "core": 2048,
+        "wing": 6144
+    },
+    "csr_registers": {
+        "ctrl_reset": {
+            "addr": 0,
+            "size": 1,
+            "type": "rw"
+        },
+        "ctrl_scratch": {
+            "addr": 4,
+            "size": 1,
+            "type": "rw"
+        },
+        "ctrl_bus_errors": {
+            "addr": 8,
+            "size": 1,
+            "type": "ro"
+        },
+        "core_info": {
+            "addr": 2048,
+            "size": 1,
+            "type": "ro"
+        },
+        "core_version": {
+            "addr": 2052,
+            "size": 1,
+            "type": "ro"
+        },
+        "core_config": {
+            "addr": 2056,
+            "size": 1,
+            "type": "rw"
+        },
+        "wing_magic": {
+            "addr": 6144,
+            "size": 1,
+            "type": "ro"
+        },
+        "wing_abi_version": {
+            "addr": 6148,
+            "size": 1,
+            "type": "ro"
+        },
+        "wing_build_id": {
+            "addr": 6152,
+            "size": 1,
+            "type": "ro"
+        },
+        "wing_capabilities": {
+            "addr": 6156,
+            "size": 1,
+            "type": "ro"
+        },
+        "wing_status": {
+            "addr": 6160,
+            "size": 1,
+            "type": "ro"
+        },
+        "wing_dsp_reset_release": {
+            "addr": 6164,
+            "size": 1,
+            "type": "rw"
+        },
+        "wing_dsp_audio_enable": {
+            "addr": 6168,
+            "size": 1,
+            "type": "rw"
+        },
+        "wing_dsp_audio_valid": {
+            "addr": 6172,
+            "size": 1,
+            "type": "rw"
+        },
+        "wing_io_enable": {
+            "addr": 6176,
+            "size": 1,
+            "type": "rw"
+        },
+        "wing_clk_audio_count": {
+            "addr": 6180,
+            "size": 1,
+            "type": "ro"
+        },
+        "wing_clk_rmii_count": {
+            "addr": 6184,
+            "size": 1,
+            "type": "ro"
+        },
+        "wing_dsp_clkin_count": {
+            "addr": 6188,
+            "size": 1,
+            "type": "ro"
+        },
+        "wing_dsp_bclk_count": {
+            "addr": 6192,
+            "size": 1,
+            "type": "ro"
+        }
+    },
+    "constants": {
+        "config_platform_name": "generate",
+        "config_clock_frequency": 49152000,
+        "config_cpu_type_none": null,
+        "config_cpu_variant_standard": null,
+        "config_cpu_family": null,
+        "config_cpu_name": "None",
+        "config_cpu_human_name": "Unknown",
+        "config_identifier": "OpenAudioFPGA",
+        "config_csr_data_width": 32,
+        "config_csr_alignment": 32,
+        "config_csr_ordering_big": null,
+        "config_bus_standard": "wishbone",
+        "config_bus_data_width": 32,
+        "config_bus_address_width": 32,
+        "config_bus_bursting": 0
+    },
+    "memories": {
+        "routing": {
+            "base": 2147483648,
+            "size": 65536,
+            "type": "io"
+        },
+        "aes67": {
+            "base": 2415919104,
+            "size": 131072,
+            "type": "io"
+        },
+        "csr": {
+            "base": 0,
+            "size": 65536,
+            "type": "io"
+        }
+    },
+    "cores": {
+        "ctrl": "SoCController",
+        "core": "CoreCSRs",
+        "wing": "WingCSRs"
+    }
+}

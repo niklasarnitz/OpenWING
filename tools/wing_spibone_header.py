@@ -11,7 +11,35 @@ from stage_wing_dsp import DSP_BOARD_PROFILE, DSP_IMAGES, digest
 from stage_wing_t55 import FPGA_IMAGE
 
 
-def generate(bundle):
+CONTRACT = Path(__file__).resolve().parent.parent / "configs" / "t55-route-contract.json"
+
+
+def endpoint(entry):
+    """The contract tuple of one manifest route endpoint."""
+    if "dsp" in entry:
+        return [entry["id"], f"DSP{entry['dsp']}", entry["lane"], entry["slot"], entry["slot_id"], entry["dai"]]
+    return [entry["id"], f"AES50{entry['aes50']}", entry["channel"]]
+
+
+def check_routes(manifest, profile, contract):
+    """Exact (id, label, slot/channel) agreement with the checked-in board contract, not just counts."""
+    unavailable = sorted(entry["dsp"] for entry in manifest.get("unavailable_dsp", []))
+    if unavailable != contract["unavailable_dsp"]:
+        raise ValueError(f"T55 manifest must mark exactly DSP{contract['unavailable_dsp']} unavailable for live routing")
+    slots = {core["id"]: core["slots_used"] for core in profile["dsp"] if core["id"] not in unavailable}
+    for direction in ("sources", "destinations"):
+        channels = manifest["channels"][direction]
+        if Counter(entry["dsp"] for entry in channels if "dsp" in entry) != Counter(slots):
+            raise ValueError(f"T55 routing {direction} exceed or omit the pinned SHARC profile slots")
+        actual = [endpoint(entry) for entry in channels]
+        for index, (got, want) in enumerate(zip(actual, contract[direction])):
+            if got != want:
+                raise ValueError(f"T55 routing {direction}[{index}] is {got}, board contract says {want}")
+        if len(actual) != len(contract[direction]):
+            raise ValueError(f"T55 routing has {len(actual)} {direction}, board contract has {len(contract[direction])}")
+
+
+def generate(bundle, contract_path=CONTRACT):
     manifest = json.loads((bundle / "manifest.json").read_text())
     if manifest.get("benchmark_only") is not False or manifest["num_aes50_ports"] != 1 or any(
         {entry["aes50"] for entry in manifest["channels"][direction] if "aes50" in entry} != {"B"}
@@ -19,11 +47,7 @@ def generate(bundle):
     ):
         raise ValueError("T55 SPIBone V1 requires the non-benchmark image with only physical AES50 port B (IC10)")
     profile = json.loads((bundle / DSP_BOARD_PROFILE).read_text())
-    slots = Counter({core["id"]: core["slots_used"] for core in profile["dsp"]})
-    for direction in ("sources", "destinations"):
-        channels = manifest["channels"][direction]
-        if Counter(entry["dsp"] for entry in channels if "dsp" in entry) != slots:
-            raise ValueError(f"T55 routing {direction} exceed or omit the pinned SHARC profile slots")
+    check_routes(manifest, profile, json.loads(contract_path.read_text()))
     if profile["bclk_hz"] > 28_125_000:
         raise ValueError("SPORT BCLK exceeds the SHARC slave-TX maximum at 450 MHz CCLK; need a revised paired profile")
     if manifest["audio"] != {name: value for name, value in profile.items() if name != "dsp"}:
@@ -61,7 +85,32 @@ def generate(bundle):
             raise ValueError(f"unexpected T55 register: {key}")
         regs.append(matches[0])
 
-    identity = (0x57494E47, 0x20000, manifest["build_id"], 0x0F)
+    # Appended after the ABI-2 block: output enables for the shared pads (W9,
+    # Port B sync), cleared at reset, and free-running clock counters.
+    io = [reg for reg in manifest["registers"] if reg["name"] == "wing_io_enable"]
+    def generated(key, offset, mode):
+        addr, count, access = rows[key]
+        return int(addr, 0) == offset and count == "1" and access.upper() == mode
+
+    if (len(io) != 1 or not generated("wing_io_enable", 0x1820, "RW") or
+        any(io[0].get(field) != value for field, value in {
+            "offset": 0x1820, "width": 32, "access": "RW", "reset": 0, "write_mask": 3,
+            "bits": {"phy_ab_reset_oe": 0, "sync_b_oe": 1}}.items())):
+        raise ValueError("unexpected T55 register: wing_io_enable")
+    audio = manifest["audio"]
+    nominal = {"audio": fabric_hz, "rmii": 50_000_000, "dsp_clkin": audio["clkin_hz"], "dsp_bclk": audio["bclk_hz"]}
+    counters = []
+    for index, (label, hz) in enumerate(nominal.items()):
+        key = f"wing_{'clk_' if index < 2 else ''}{label}_count"
+        matches = [reg for reg in manifest["registers"] if reg["name"] == key]
+        offset = 0x1824 + 4*index
+        if len(matches) != 1 or not generated(key, offset, "RO") or any(
+            matches[0].get(field) != value for field, value in {
+                "offset": offset, "width": 32, "access": "RO", "nominal_hz": hz}.items()):
+            raise ValueError(f"unexpected T55 register: {key}")
+        counters.append((label, offset, hz))
+
+    identity = (0x57494E47, 0x20000, manifest["build_id"], 0x3F)
     if (tuple(reg["value"] for reg in regs[:4]) != identity or
         (manifest["magic"], manifest["abi_version"], manifest["feature_flags"]) != (identity[0], identity[1], identity[3]) or
         regs[4]["bits"]["ready"] != 0 or
@@ -76,6 +125,11 @@ def generate(bundle):
         lines.append(f"#define {name} 0x{reg['offset']:08x}u")
     lines.append("static const struct { uint32_t addr, val; } identity[] = {")
     lines.extend(f"    {{0x{reg['offset']:08x}u, 0x{reg['value']:08x}u}}," for reg in regs[:4])
+    lines.append("};")
+    lines.append(f"#define IO_ENABLE 0x{io[0]['offset']:08x}u")
+    lines.append(f"#define IO_ENABLE_MASK 0x{io[0]['write_mask']:x}u")
+    lines.append("static const struct counter counters[] = {")
+    lines.extend(f'    {{"{label}", 0x{offset:08x}u, {hz}u}},' for label, offset, hz in counters)
     lines.extend(("};", "static const struct input inputs[] = {"))
     for name in (FPGA_IMAGE, "manifest.json", *DSP_IMAGES):
         path = bundle / name

@@ -12,6 +12,7 @@ from unittest import mock
 import stage_wing_dsp
 import stage_wing_t55
 from stage_wing_dsp import DSP_BOARD_PROFILE_SHA256
+from wing_spibone_header import CONTRACT, generate
 
 FIXTURE = Path(__file__).with_name("testdata") / "t55-fpga"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -170,6 +171,101 @@ class T55DriverTest(unittest.TestCase):
                          {"source_commit": self.head, "source_dirty": True}):
             with self.assertRaisesRegex(ValueError, "clean OpenAudioFPGA"):
                 stage_wing_t55.stage_driver(manifest, self.source, self.output)
+
+
+class T55RouteContractTest(unittest.TestCase):
+    """wing_spibone_header compares exact route tuples, register layout and identity."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.bundle = Path(temp.name)
+        shutil.copytree(FIXTURE, self.bundle, dirs_exist_ok=True)
+        (self.bundle / "wing-fpga.hex.bin").write_bytes(b"fixture")
+        for i in range(1, 5):
+            (self.bundle / f"dsp{i}.ldr").write_bytes(bytes([i]))
+        self.manifest = json.loads((FIXTURE / "manifest.json").read_text())
+        self.contract = json.loads(CONTRACT.read_text())
+
+    def generate(self):
+        (self.bundle / "manifest.json").write_text(json.dumps(self.manifest))
+        return generate(self.bundle)
+
+    def entry(self, direction, entry_id):
+        (entry,) = (entry for entry in self.manifest["channels"][direction] if entry["id"] == entry_id)
+        return entry
+
+    def test_accepts_the_generated_image(self):
+        header = self.generate()
+        self.assertIn("{0x0000180cu, 0x0000003fu}", header)
+        self.assertIn('{"audio", 0x00001824u, 49152000u}', header)
+        self.assertIn("#define IO_ENABLE 0x00001820u", header)
+
+    def test_contract_pins_first_and_last_pairs(self):
+        sources, destinations = self.contract["sources"], self.contract["destinations"]
+        self.assertEqual((sources[0], destinations[0]), ([1, "DSP1", 0, 0, 0, 1], [0, "DSP1", 0, 0, 0, 7]))
+        b_sources = [row for row in sources if row[1] == "AES50B"]
+        b_destinations = [row for row in destinations if row[1] == "AES50B"]
+        self.assertEqual([row[0] for row in b_sources], list(range(373, 421)))
+        self.assertEqual([row[0] for row in b_destinations], list(range(372, 420)))
+        self.assertEqual([row[2] for row in b_sources], list(range(1, 49)))
+        self.assertEqual((b_sources[0], b_sources[-1]), ([373, "AES50B", 1], [420, "AES50B", 48]))
+        self.assertEqual((b_destinations[0], b_destinations[-1]), ([372, "AES50B", 1], [419, "AES50B", 48]))
+        self.assertEqual(self.contract["unavailable_dsp"], [3])
+        self.assertFalse([row for row in sources + destinations if row[1] == "DSP3"])
+
+    def test_rejects_swapped_aes50_b1_b2_sources(self):
+        first, second = self.entry("sources", 373), self.entry("sources", 374)
+        first["id"], second["id"] = 374, 373
+        with self.assertRaisesRegex(ValueError, r"sources\[\d+\] is \[374, 'AES50B', 1\]"):
+            self.generate()
+
+    def test_rejects_a_shifted_first_source(self):
+        self.entry("sources", 1)["id"] = 0  # 0 is OFF; sources are 1-based.
+        with self.assertRaisesRegex(ValueError, "board contract says"):
+            self.generate()
+
+    def test_rejects_a_shifted_last_destination(self):
+        self.entry("destinations", 419)["channel"] = 47
+        with self.assertRaisesRegex(ValueError, "board contract says"):
+            self.generate()
+
+    def test_rejects_a_dropped_last_destination(self):
+        self.manifest["channels"]["destinations"].pop()
+        with self.assertRaisesRegex(ValueError, "AES50 port B|board contract has"):
+            self.generate()
+
+    def test_rejects_dsp3_routes_or_a_missing_unavailable_marker(self):
+        del self.manifest["unavailable_dsp"]
+        with self.assertRaisesRegex(ValueError, "unavailable for live routing"):
+            self.generate()
+
+    def test_rejects_an_aes50_manifest_for_physical_port_a(self):
+        self.entry("sources", 373)["aes50"] = "A"
+        with self.assertRaisesRegex(ValueError, "physical AES50 port B"):
+            self.generate()
+
+    def test_rejects_the_pre_counter_capabilities(self):
+        self.manifest["feature_flags"] = 0x0F
+        with self.assertRaisesRegex(ValueError, "incompatible T55 identity"):
+            self.generate()
+
+    def test_rejects_an_io_enable_that_resets_driven(self):
+        (reg,) = (reg for reg in self.manifest["registers"] if reg["name"] == "wing_io_enable")
+        reg["reset"] = 3
+        with self.assertRaisesRegex(ValueError, "wing_io_enable"):
+            self.generate()
+
+    def test_rejects_a_counter_with_a_different_nominal_clock(self):
+        (reg,) = (reg for reg in self.manifest["registers"] if reg["name"] == "wing_clk_rmii_count")
+        reg["nominal_hz"] = 25_000_000
+        with self.assertRaisesRegex(ValueError, "wing_clk_rmii_count"):
+            self.generate()
+
+    def test_rejects_a_stale_fabric_clock_in_the_manifest(self):
+        self.manifest["fabric_clock_hz"] = 98_304_000
+        with self.assertRaisesRegex(ValueError, "generated fabric clock"):
+            self.generate()
 
 
 if __name__ == "__main__":
