@@ -178,6 +178,8 @@ and requires an armed, CRC- and nonce-checked WDSP v1 IDENTIFY reply. Any
 failure after the reset release puts that DSP back into reset. DSP3 is
 blocked: its reset is not qualified and A9 must stay an input. W9 and the
 Port B sync pads stay tri-state until `io-enable` is run after identity.
+As in stock, ECSPI2 CS1 is J2 (GPIO2_26, register select) and CS0 is V6
+(GPIO2_27, DSP passthrough).
 
 `wing-t55` and OMC coordinate through `/run/wing-t55.lock` and the root-only
 receipt `/run/omc-wing-fpga.json`, which binds manifest, bitstream, build ID

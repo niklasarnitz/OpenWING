@@ -1,12 +1,14 @@
 /* T55 link of the WING Compact, shared by the product image and the
  * OpenAudioFPGA fabric-ID bench: ECSPI2 with two active-low GPIO selects,
  * SS0 as spidev (passive FPGA configuration with SPI_NO_CS, then the DSP
- * loader and WDSP traffic) and SS1 as the SPIBone register bridge.
+ * loader and WDSP traffic) and SS1 as the SPIBone register bridge. As in the
+ * stock firmware, J2 (GPIO2_26) low selects the registers and V6 (GPIO2_27)
+ * low the DSP passthrough, so CS0 is GPIO2_27 and CS1 GPIO2_26.
  * CRESET_N and CDONE are claimed by ECSPI2, their only consumer, so they are
  * muxed when the T55 link probes and not by the root node. */
 &ecspi2 {
 	pinctrl-0 = <&pinctrl_ecspi2 &pinctrl_t55_cs &pinctrl_fpga_ctrl>;
-	cs-gpios = <&gpio2 26 GPIO_ACTIVE_LOW>, <&gpio2 27 GPIO_ACTIVE_LOW>;
+	cs-gpios = <&gpio2 27 GPIO_ACTIVE_LOW>, <&gpio2 26 GPIO_ACTIVE_LOW>;
 
 	dsp@0 {
 		compatible = "rohm,dh2228fv"; /* Linux 6.6 spidev binding */
@@ -30,8 +32,8 @@
 &iomuxc {
 	pinctrl_t55_cs: t55csgrp {
 		fsl,pins = <
-			MX6QDL_PAD_EIM_RW__GPIO2_IO26  0x1b0b0 /* SS0 / J2 */
-			MX6QDL_PAD_EIM_LBA__GPIO2_IO27 0x1b0b0 /* SS1 / V6 */
+			MX6QDL_PAD_EIM_RW__GPIO2_IO26  0x1b0b0 /* SS1 / J2 */
+			MX6QDL_PAD_EIM_LBA__GPIO2_IO27 0x1b0b0 /* SS0 / V6 */
 		>;
 	};
 };
